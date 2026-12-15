@@ -74,8 +74,10 @@
     "badges": "BadgeInfo uses one wearer and per-slot UIDs. Local sampling excludes equal modifier kind and target, preserves old rolls and records previews in the same transaction.",
     "seals": "Job-wide sockets consume and return inventory copies. Unlock sockets at 30 and main-seal growth at 40. Send combat modifiers separately from card base attributes. Amplification remains closed.",
     "story": "Store discoveries, paid handbook rewards, growth, read flags and music order separately. Viewing a replay never pays again.",
+    "market": "Optional per-slot shop, purchase and passport records use schema 1. Prices, grants and ranks come from the pinned tables. Commit currency, inventory, ownership, limits and the receipt together. unboundFashions retains timestamps until recruitment.",
+    "localPurchases": "RMB labels grant local entitlements only. No order, payment SDK call, remote account or external receipt is involved. Normal in-game prices debit the local wallet. Repeat the regular passport phases on a configurable 42-day cycle.",
     "guild": "Offline NPC companies only. Persist membership, contributions, attendance and per-season records. Only guild training and guild war may consume a live battle result."
   },
-  "scope": "Local accounts, multiple slots, growth, clothing, ordinary teams, explicit formations, wallet, energy, badges, seals, story collections, local guilds, mail, offline notices and per-slot exchange codes. The normal starting level is 3. Main story combat and recruitment are separate tasks.",
+  "scope": "Local accounts, multiple slots, growth, clothing, ordinary teams, explicit formations, wallet, energy, badges, seals, story collections, local guilds, mail, offline notices, per-slot exchange codes, home market and regular passports. The normal starting level is 3. Main story combat and recruitment are separate tasks.",
   "previousExperimentContract": "docs/research/native-host-contract-v1.json"
 }

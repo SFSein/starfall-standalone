@@ -1,5 +1,14 @@
 # 星落单 APK 施工状态
 
+## 2026-12-15 · 主页集市、凭证与单机购买
+
+[Issue #54](https://github.com/luckyking232/starfall-standalone/issues/54) 的范围见[交易说明与设备记录](docs/market.md)。主页集市、常规凭证沿用 D415 窗口。人民币价格只用于本档模拟发货和累计。原代币、欧泊、源晶价格正常扣除。正式新档仍为 3 级，没有验收物资。
+
+- [星辉和刻印兑换](docs/shop.md)、[合约、礼包和权益](docs/purchase.md)、[凭证与名望](docs/passport.md)分别记录排期和单机规则。推荐页以固定资源本地编排。独立活动和地图货架、预约礼及未开放玩法的任务进度另验。
+- 断网实测首购、衣装、免费赠礼、星辉售罄和成员到账、首日与周累计领取、合约和密约、凭证任务、买等级、秘银补差至黑曜和双轨全领。冷启保留 12 级、5 名望和已领状态。隔离测试档保留在验收实例。
+- Windows 全量通过 533 项和 55 个子测试。两个符号链接用例另在 WSL 通过。固定输入验证后生成 160 份宿主参考。
+- 本地验证包含 7523 个 bundle。组合代码 345340 字节，APK 内偏移 128。16 KiB 对齐与 v1、v2、v3 签名通过，设备和本地的 4195081372 字节 APK 的 SHA-256 均为 `b6d8818123f4616863d8bf1ad564d9b423b0301cf419068d31cbca38a1cfc18b`。
+
 ## 2026-12-15 · T19 邮件、公告与兑换码
 
 [Issue #45](https://github.com/luckyking232/starfall-standalone/issues/45) 和 [PR #47](https://github.com/luckyking232/starfall-standalone/pull/47) 接入分档邮箱与本地兑换，登录和主页公告沿用原窗口。[复测步骤及设备记录](docs/mail-notice.md)说明本地规则、事务边界和实际入口。

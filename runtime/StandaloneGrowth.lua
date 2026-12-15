@@ -118,6 +118,7 @@ end
 
 function Growth.project(profile, shared)
   local cards, all = {}, {}
+  for id, stamp in pairs(profile.unboundFashions or {}) do all[tonumber(id)] = stamp end
   local params = combatParams(profile, shared)
   for i, row in ipairs(profile.cards) do
     local card = projectOne(profile, row, shared, params)

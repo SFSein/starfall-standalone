@@ -24,6 +24,9 @@ SealData SealMgr SealWindow RedDot_Seal SealSynthesisWindow SealSynthesisItemTip
 RedDot_Story MusicPlaybackMgr SoundUtil
 LoadModule NoticeScriptList NoticeService NoticeData NoticeWindow RedDot_Notice StringUtil HomeWindow FunctionQueueUtil
 MailData MailService MailMgr MailWindow RedDot_Mail CodeWindow PlayerWindow Util
+ShopService ShopData ShopWindow ShopMgr ShopTokensTipsWindow ShopClothesDetailsWindow ShopGiftTipsWindow
+ShopScriptList RedDot_Shop MonthGetWindow PassportData PassportMgr PassportService PassportWindow
+PassportBuyWindow PassportBuyLevelWindow RedDot_Passport PassportScriptList PassportLevelUpTipsWindow
 """.split()
 LUA_CONFIG_BUNDLE = "Bundles/904ee34c766c4bfeb496b9ebe55a1571.bundle"
 LUA_CONFIG_SHA256 = "5a0d472218c939ad3aae2b5698112a11ae0e614ec63ce00629a3db98db001aad"
@@ -36,6 +39,9 @@ BaseBadge BaseBadgeAttribute BaseBadgeLevelUp BaseBadgeSuit BaseBadgeSuitGroup
 BaseSeal BaseSealBigLevelUp BaseSealBigQualityUp BaseSealBigAddUp BaseSealJob
 BaseGuildLevelUp BaseGuildHeadIcon BaseGuildPolicy BaseActivitySignIn BaseGuildWar BaseChapter BaseTask
 BaseMonsterGroup BaseBuilding BaseMonster BaseMonsterPart4000 BaseMonsterPart11005
+BaseShop BaseShopGrid BaseShopPool BasePayProduct BaseGift BaseGiftPage BaseGiftReward
+BaseActivityAgreement BaseActivityAgreementReward BaseActivityPayWeek
+BaseBattlePass BaseBattlePassport BaseBattlePassLevel BaseBattlePassReward
 """.split()
 SHA256 = re.compile(r"[0-9a-f]{64}")
 PART_NAME = re.compile(r"part-[0-9]{5,}\.bin")

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "as_of": "2026-12-15",
   "milestone": {
-    "summary": "成员养成、徽章、刻印、事迹与本地 NPC 探险队已接入存档。MuMu 断网实测邮件单领和全领、登录与主页公告及单机兑换码。",
+    "summary": "主页集市和凭证已接入单机存档。MuMu 断网实测源晶首购、衣装、星辉兑换、凭证升级和两条奖励轨一键领取。人民币标价只在本档模拟购买。",
     "boundary": "普通新档保留 3 级。探险队、徽章、刻印和主刻印分别需 12、15、30、40 级。实测使用独立验收档。主线战斗、正常账号升级和招募仍待接入。",
     "resource_version": "A162.D415.O170.V6",
     "package_name": "dev.fallstar.standalone"
@@ -518,6 +518,26 @@
         "个人资料入口使用单机码，重试同一码没有重复入账。测试邮件不随正式新档发放。"
       ],
       "links": [{"label":"T19 验收记录","url":"https://github.com/luckyking232/starfall-standalone/blob/test/docs/mail-notice.md"}]
+    },
+    {
+      "id": "market-host", "kind": "host", "result": "verified", "date": "2026-12-15",
+      "title": "集市交易、权益与凭证期次",
+      "summary": "使用固定资源和原版服务核对 158 个格位、74 件衣装和 28 期常规凭证。",
+      "details": [
+        "验证价格、库存、已有成员转换、权益到期、任务名望上限、领取和重送。",
+        "正式组合入口联测背包和衣装同步、切档、拒绝重复购买和跨进程读档。"
+      ],
+      "links": [{"label":"交易和期次规则","url":"https://github.com/luckyking232/starfall-standalone/blob/test/docs/market.md"}]
+    },
+    {
+      "id": "market-device", "kind": "device", "result": "verified", "date": "2026-12-15",
+      "title": "MuMu 断网集市与凭证实测",
+      "summary": "隔离档购买源晶、衣装、免费赠礼和星辉商品，完成秘银到黑曜的补差与全领。",
+      "details": [
+        "首购得到 220 源晶，衣装扣除 15。兑换 5 张奇迹留影扣除 300 闪烁星辉并显示售罄。",
+        "提交登录委托获 5 名望。买两级后补差至 12 级，双轨共 26 档奖励合并展示为 6 项。"
+      ],
+      "links": [{"label":"集市与凭证验收","url":"https://github.com/luckyking232/starfall-standalone/blob/test/docs/market.md"}]
     }
   ],
   "features": [
@@ -809,7 +829,7 @@
       "title": "钱包与理性恢复",
       "summary": "点击主页理性加号查看恢复时间，使用持有的恢复道具或消耗欧泊购买理性。新档提供四名成员和 20 项物品。",
       "keywords": ["钱包", "理性", "体力", "计时", "莹草", "欧泊", "T03", "T04", "T22"],
-      "boundary": "战斗扣除与返还、时段补给、复杂礼包和商店尚待接入。新档初始物品里没有恢复道具。",
+      "boundary": "主线战斗扣除与返还、时段补给尚待接入。新档初始物品里没有恢复道具。",
       "host": {
         "outcome": "verified",
         "summary": "原版服务、余额、时钟和旧档迁移回归通过。",
@@ -924,7 +944,7 @@
       "id": "GAME-08", "area": "growth", "implementation": "available",
       "title": "职介刻印与主刻印", "summary": "同职介共享三孔，支持替换、卸下、普通与幸运合成、强化及打磨。",
       "keywords": ["T12", "刻印", "主刻印", "合成", "打磨"],
-      "boundary": "刻印 30 级、主刻印 40 级，增幅保持关闭。材料副本与商店另验。",
+      "boundary": "刻印 30 级、主刻印 40 级，增幅保持关闭。材料副本与深渊商店入口另验。",
       "host": {"outcome":"verified","summary":"核对 120 个刻印定义、四个职介成长表、同职介成员刷新和演练属性。","records":["systems-host"]},
       "device": {"outcome":"verified","summary":"实测穿脱与替换、同职介加成、合成、打磨、冷启恢复和演练。","records":["seal-device"]}
     },
@@ -937,11 +957,19 @@
       "device": {"outcome":"verified","summary":"核对两个公告入口、邮件红点、领取、删除与单机兑换。","records":["mail-device"]}
     },
     {
+      "id": "GAME-10", "area": "other", "implementation": "available",
+      "title": "集市与凭证", "summary": "兑换、礼包、衣装、探索合约、首购、每周累计、常规凭证与奖励。",
+      "keywords": ["T18","T23","T43","商店","集市","月卡","密约","衣装","星辉","通行证","凭证","源晶"],
+      "boundary": "人民币标价商品为本档模拟。运营排期采用本地规则。地图商店、活动专属货架及未开放玩法的任务进度另行接入。",
+      "host": {"outcome":"verified","summary":"逐格核对扣费和到账，覆盖限购、跨期、重启和切档。","records":["market-host"]},
+      "device": {"outcome":"verified","summary":"实测源晶、赠礼、星辉兑换、衣装、买等级、开通和双轨领取。","records":["market-device"]}
+    },
+    {
       "id": "GAME-04",
       "area": "other",
       "implementation": "planned",
-      "title": "背包、任务、商店与活动",
-      "summary": "待补齐背包消费、任务推进、商店交易和活动等业务。",
+      "title": "背包、任务与活动",
+      "summary": "待补齐背包消费、通用任务、活动专属商店和活动等业务。",
       "keywords": [
         "背包",
         "任务",

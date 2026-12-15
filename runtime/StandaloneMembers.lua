@@ -30,6 +30,15 @@ function Members.acquire(draft, id, allocate)
   local face = base and base.fashion_id and TableData.GetConfig(base.fashion_id, "BaseFashion", true)
   if not face or face.card_id ~= id then return nil, "INVALID_MEMBER" end
   local card = {cardId=id, cardUid=allocate(), level=1, grade=0, quality=0, exp=0, focus=false}
+  for key, stamp in pairs(draft.unboundFashions or {}) do
+    local outfit = TableData.GetConfig(tonumber(key), "BaseFashion", true)
+    if outfit and outfit.card_id == id then
+      card.ownFashionIds = card.ownFashionIds or {}
+      card.ownFashionIds[key] = stamp
+      draft.unboundFashions[key] = nil
+    end
+  end
+  if draft.unboundFashions and not next(draft.unboundFashions) then draft.unboundFashions = nil end
   draft.cards[#draft.cards + 1] = card
   return card, true
 end

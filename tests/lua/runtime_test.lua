@@ -847,6 +847,9 @@ elseif case:match("^packed%-seals") then
   assert(loadfile(root .. "/tests/lua/seals_test.lua"))(case, loginWindow, menu, drain, bridgePath, read, waiter, windows)
 elseif case:match("^packed%-growth") then
   assert(loadfile(root .. "/tests/lua/growth_test.lua"))(case, loginWindow, menu, drain, bridgePath, read, waiter, windows)
+elseif case == "packed-market" or case == "packed-market-restart" then
+  assert(loadfile(root .. "/tests/lua/market_client_test.lua"))(
+    case, loginWindow, menu, drain, bridgePath, read, waiter, userWarnings)
 elseif case == "packed-mail" or case == "packed-mail-restart" then
   assert(loadfile(root .. "/tests/lua/mail_client_test.lua"))(
     case, loginWindow, menu, drain, bridgePath, read, waiter, userWarnings, activeUpdates)

@@ -70,6 +70,14 @@ def test_energy_and_wallet_through_original_services(tmp_path):
     run_case("packed-wallet-restart", tmp_path)
 
 
+def test_packed_market_and_passport_through_original_services(tmp_path):
+    (tmp_path / "StarfallStandalone/diagnostics").mkdir(parents=True)
+    (tmp_path / "StarfallStandalone/slots/2").mkdir(parents=True)
+    (tmp_path / "o").write_bytes(compose(ROOT / "runtime", ROOT / "config/local-seed.json"))
+    run_case("packed-market", tmp_path)
+    run_case("packed-market-restart", tmp_path)
+
+
 def test_calendar_is_armed_by_login_and_advanced_by_the_shared_timer(tmp_path):
     (tmp_path / "StarfallStandalone/diagnostics").mkdir(parents=True)
     (tmp_path / "o").write_bytes(compose(ROOT / "runtime", ROOT / "config/local-seed.json"))
