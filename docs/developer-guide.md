@@ -124,7 +124,7 @@ if ($LASTEXITCODE) { throw 'resource preparation failed' }
 Get-FileHash -Algorithm SHA256 '.local/inputs/mumu-official-2.0.0-build23.apk'
 ```
 
-准备工具对照固定身份校验主底包清单和 schema 3 资源清单，逐项验证两侧文件、冻结输入及原目录映射。工具从两边真实文件重建官方 APK，通过整包 SHA-256 校验后才原子发布缓存，同时从冻结资源生成 55 份回归使用的原版 Lua／配置参考。复用正确底包缓存前仍会校验两侧输入。若清理过 `.local/inputs` 或 `.local/reference`，同步子模块后重新运行本节命令即可恢复。
+准备工具对照固定身份校验主底包清单和 schema 3 资源清单，逐项验证两侧文件、冻结输入及原目录映射。工具从两边真实文件重建官方 APK，通过整包 SHA-256 校验后才原子发布缓存，同时从冻结资源提取回归测试所需的原版 Lua 模块和配置表。复用正确底包缓存前仍会校验两侧输入。若清理过 `.local/inputs` 或 `.local/reference`，同步子模块后重新运行本节命令即可恢复。
 
 | 结果 | 位置 |
 | --- | --- |
@@ -137,6 +137,17 @@ Get-FileHash -Algorithm SHA256 '.local/inputs/mumu-official-2.0.0-build23.apk'
 底包 SHA-256 应与第 1 节一致。命令失败时先检查主仓库与子模块版本、两侧文件是否缺失或损坏，以及重压缩环境是否兼容。默认路径已把输入和输出分开。仅还原官方 APK、指定输入位置或排查输出路径时，见[构建手册](build.md#2-获取和校验固定输入)。
 
 此步骤准备的是**电脑上的构建输入**。设备安装最终 APK 后，首次启动的资源准备由 APK 自身完成，不需要手工向模拟器拷贝 AB。
+
+### 核对参考文件数量
+
+在仓库根目录用第 4 节的 `$python` 读取[资源准备脚本](../tools/prepare_resources.py)的两份清单。下列命令只统计名称，无需下载资源。输出依次为客户端模块数、配置表数和合并去重后的预期文件数。
+
+```powershell
+& $python -c "from tools.prepare_resources import LUA_CONSUMERS as c, LUA_TABLES as t; print(len(c), len(t), len(set(c) | set(t)))"
+if ($LASTEXITCODE) { throw 'reference count failed' }
+```
+
+`tools.prepare_resources` 成功后，输出末行 `Original Lua references: … (N files)` 中的 `N` 应与第三个数一致。直接统计 `.local/reference/` 中的文件可能会把旧版本遗留的文件也算进去。
 
 ## 6. 运行回归并生成未签名 APK
 

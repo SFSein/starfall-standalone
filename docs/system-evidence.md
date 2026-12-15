@@ -100,7 +100,7 @@
 | T39–T44 | `WorldBossService.lua`、`RankingWindow.lua:356`、`ArenaService.lua`、`GuildService.lua`、`GuildWarService.lua`、`GuildBossMainWindow.lua:13`、`FriendService.lua`、`ChatService.lua`、`RanklistService.lua`、`BiographyService.lua` |
 | 全局查漏 | `HomeWindow.lua`、`CurrencyReturnWindow.lua`、`AdventureWindow.lua`、`AbyssExploreEventHandler.lua`、`ScheduleWindow.lua`、`LuaWinRegister.lua`、`BaseFeature.lua`、`GlobalConst.lua`、`Proto.lua`、各 `BaseActivity*` |
 
-完整解包目录不是新协作者的构建前提。[资源准备器](../tools/prepare_resources.py)目前从固定输入生成 43 份宿主参考；它们是转换后的二进制 Lua，不能按普通文本阅读。需要新增原消费者／配置时，T00 在主仓库扩展受控提取或取证入口并锁定资源身份，让其他人从固定子模块可复现；不要求复制维护者旧 E 盘目录，也不把未审的旧服务端处理器搬成已完成系统。
+完整解包目录不是新协作者的构建前提。[资源准备器](../tools/prepare_resources.py)从固定输入提取客户端 Lua 模块和配置表，生成供宿主测试使用的二进制 Lua 文件，不能按普通文本阅读。可按开发手册[核对参考文件数量](developer-guide.md#核对参考文件数量)。需要新增原消费者／配置时，T00 在主仓库扩展受控提取或取证入口并锁定资源身份，让其他人从固定子模块可复现；不要求复制维护者旧 E 盘目录，也不把未审的旧服务端处理器搬成已完成系统。
 
 ## 可查漏的入口索引
 
