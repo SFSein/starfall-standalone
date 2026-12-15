@@ -1,13 +1,161 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-12",
+  "as_of": "2026-12-15",
   "milestone": {
-    "summary": "本机多档管理已在 MuMu 断网验证。登录时选择存档，进入主页后可切换、退出和管理。原版主页与成员导航可用，底包程序和固定资源分仓维护。",
-    "boundary": "编队与战斗、招募、完整角色养成及其他业务系统待开发。",
+    "summary": "成员养成、徽章、刻印、事迹与本地 NPC 探险队已接入存档。MuMu 断网实测邮件单领和全领、登录与主页公告及单机兑换码。",
+    "boundary": "普通新档保留 3 级。探险队、徽章、刻印和主刻印分别需 12、15、30、40 级。实测使用独立验收档。主线战斗、正常账号升级和招募仍待接入。",
     "resource_version": "A162.D415.O170.V6",
     "package_name": "dev.fallstar.standalone"
   },
   "evidence": [
+    {
+      "id": "systems-host",
+      "kind": "host",
+      "result": "verified",
+      "title": "成员、徽章、图鉴与本地探险队",
+      "date": "2026-12-15",
+      "summary": "原配置与存档测试覆盖角色成长、144 种徽章、120 种刻印、图鉴和本地组织，探险队以受控战斗末帧验证结算。",
+      "details": [
+        "覆盖突破后继续提升、重复请求、主副属性互斥、重构中断和图鉴奖励。",
+        "图鉴同批四份奖励合并为一项欧泊 ×80。刻印覆盖同职介共享、合成、强化、打磨与切档。",
+        "宿主验证包含战斗准备和受控终局，不能据此推断全部设备或赛季均可完成。"
+      ],
+      "links": [{"label": "四项验收记录", "url": "https://github.com/luckyking232/starfall-standalone/blob/test/docs/member-systems.md"}]
+    },
+    {
+      "id": "systems-device",
+      "kind": "device",
+      "result": "verified",
+      "title": "MuMu · 四个主页入口",
+      "date": "2026-12-15",
+      "summary": "独立 15 级测试档完成成员提升、穿戴、图鉴领取与激活、加入本机 NPC 队和签到。",
+      "details": [
+        "穿戴后面板攻击从 312 变为 366，四份图鉴奖励共 80 欧泊。",
+        "两次 90 秒演练分别为 12666、18400。保存的站位、榜单和详情一致。",
+        "原有 22 份存档的 44 个主备文件哈希未变。"
+      ],
+      "links": [{"label": "设备范围", "url": "https://github.com/luckyking232/starfall-standalone/blob/test/docs/member-systems.md"}]
+    },
+    {
+      "id":"seal-device", "kind":"device", "result":"verified",
+      "title":"MuMu · 职介刻印与奖励合并", "date":"2026-12-15",
+      "summary":"独立 40 级测试档断网穿戴、替换和卸下异刃刻印，核对两名同职介成员和另一名异职介成员。",
+      "details":[
+        "穿戴攻击加 60 后，菲尼斯 118 → 178，诺玛 135 → 195，蒂娜仍为 37。",
+        "四名成员图鉴首次领奖只显示一个欧泊图标和 80，余额 1500 → 1580。",
+        "完成打磨、普通与幸运合成，强停重开后保留青铜 16 级与三个刻印。三人演练合计 41009。"
+      ],
+      "links":[{"label":"刻印与设备记录","url":"https://github.com/luckyking232/starfall-standalone/blob/test/docs/seals.md"}]
+    },
+    {
+      "id": "wallet-host",
+      "kind": "host",
+      "result": "verified",
+      "title": "原版理性服务与钱包事务",
+      "date": "2026-12-14",
+      "summary": "原版配置核对新档的 20 项物品和四名成员，原服务验证理性恢复、扣款到账、时钟日界和冷启动。",
+      "details": [
+        "旧档保留角色与余额，在下一次成功写入时提高物品编号上界。",
+        "同一物品多笔需求合并校验，余额不足或超上限时整笔拒绝。",
+        "真实存档测试覆盖多项扣发、写盘中断、争用最后一笔余额与新进程重送。"
+      ],
+      "links": [
+        {
+          "label": "钱包和时钟验收",
+          "url": "https://github.com/luckyking232/starfall-standalone/blob/main/docs/wallet-energy.md"
+        }
+      ]
+    },
+    {
+      "id": "wallet-device",
+      "kind": "device",
+      "result": "verified",
+      "title": "MuMu · 理性恢复、用药与欧泊购买",
+      "date": "2026-12-14",
+      "summary": "旧档改名后用一份莹草精华，理性从 21 增至 81，再花 60 欧泊增至 181，返回主页数值一致。",
+      "details": [
+        "独立计时档离线累计从 20 补至 22，窗口倒计时过零后变为 23，返回主页仍为 23。",
+        "新建存档实际有 80/90 理性。另一个超额档打开窗口时仍为 120/90。"
+      ],
+      "links": [
+        {
+          "label": "集成 PR #32",
+          "url": "https://github.com/luckyking232/starfall-standalone/pull/32"
+        }
+      ]
+    },
+    {
+      "id": "members-device",
+      "kind": "device",
+      "result": "verified",
+      "title": "MuMu · 成员关注、编队保存与关卡筛选",
+      "date": "2026-12-14",
+      "summary": "在五人档关注、取消关注、查看希尔详情和故事。保存两队、重命名、拒绝重名、清空第三队，断网强停后两队仍在，切到单人档显示空队。",
+      "details": [
+        "1-8 使用独立进度夹具。按编队筛选后拖入两名成员，从 3/5 变成 5/5，原版返回键回到关卡。",
+        "只返回不触发主线布阵提交，重新进入仍是原先三人。未测试战斗结算和实际招募。"
+      ],
+      "links": [
+        {
+          "label": "隔离档条件和操作步骤",
+          "url": "https://github.com/luckyking232/starfall-standalone/blob/main/docs/members-teams.md"
+        }
+      ]
+    },
+    {
+      "id": "members-host",
+      "kind": "host",
+      "result": "verified",
+      "title": "成员、普通队伍和主线备战的读写",
+      "date": "2026-12-14",
+      "summary": "两个独立进程经原版 Lua 服务验证关注、已读、队伍改名和跨关卡读取站位。非法阵容拒绝后保留原存档。",
+      "details": [
+        "普通队伍用配置编号，主线阵位和总攻顺序用成员实例编号。",
+        "隔离存档覆盖重复请求、切档、重登、重复角色和大整数实例编号。"
+      ],
+      "links": [
+        {
+          "label": "成员与编队验收",
+          "url": "https://github.com/luckyking232/starfall-standalone/blob/main/docs/members-teams.md"
+        }
+      ]
+    },
+    {
+      "id": "session-host",
+      "kind": "host",
+      "result": "verified",
+      "title": "当前档改名后连续保存，切档后丢弃旧请求",
+      "date": "2026-12-13",
+      "summary": "改名后在同一会话提交测试变更，排队中的下一次场景读取拿到新进度。切档前保留的超时回调无法向新档登记请求。",
+      "details": [
+        "使用正式存档模块和原版等待、场景读取逻辑。测试写入只在宿主夹具中启用。",
+        "验证取消、写入失败、回执重放、另一个登录写入及主档损坏时的版本保护。"
+      ],
+      "links": [
+        {
+          "label": "T02 会话接入与测试",
+          "url": "https://github.com/luckyking232/starfall-standalone/blob/main/docs/profile-transactions.md"
+        }
+      ]
+    },
+    {
+      "id": "session-device",
+      "kind": "device",
+      "result": "verified",
+      "title": "MuMu · 改名、切档和冷启核对",
+      "date": "2026-12-13",
+      "summary": "正式候选断网同签升级，01 档改名后取消第二次修改。切到 02 档打开成员列表，强停重启后重进 01 档，成员和名称均与对应存档一致。",
+      "details": [
+        "改名只更新存档名及修订号。冷启停在选档页时，五份主档和五份备份均与强停前逐字节相同。",
+        "本次正式包没有引入招募分支。"
+      ],
+      "links": [
+        {
+          "label": "当前存档会话验收记录",
+          "url": "https://github.com/luckyking232/starfall-standalone/blob/main/docs/profile-transactions.md"
+        }
+      ]
+    },
     {
       "id": "slots-host",
       "kind": "host",
@@ -350,6 +498,26 @@
           "url": "https://github.com/luckyking232/starfall-standalone/actions/runs/48939123774"
         }
       ]
+    },
+    {
+      "id": "mail-host", "kind": "host", "result": "verified", "date": "2026-12-15",
+      "title": "邮箱事务、原版窗口与本地公告",
+      "summary": "通过 D415 原版服务、消息往返、写盘中断、跨档和过期回归。",
+      "details": [
+        "实测全领提交中断不发奖，重送和双击只入账一次。选中的邮件过期后清除旧详情，回拨不再开放。",
+        "验证原版登录和主页公告回调、静默队列、兑换窗口和三种单机码。控件和动画由宿主替代。"
+      ],
+      "links": [{"label":"T19 测试与边界","url":"https://github.com/luckyking232/starfall-standalone/blob/test/docs/mail-notice.md"}]
+    },
+    {
+      "id": "mail-device", "kind": "device", "result": "verified", "date": "2026-12-15",
+      "title": "MuMu 断网邮箱与兑换实测",
+      "summary": "登录公告与主页公告可打开和关闭。单领后删除，再全领同类附件，核对红点及钱包。",
+      "details": [
+        "独立档中两封信的 30 和 50 欧泊合并显示为 80，另有 120 金币。领取后用 100 金币提升成员。",
+        "个人资料入口使用单机码，重试同一码没有重复入账。测试邮件不随正式新档发放。"
+      ],
+      "links": [{"label":"T19 验收记录","url":"https://github.com/luckyking232/starfall-standalone/blob/test/docs/mail-notice.md"}]
     }
   ],
   "features": [
@@ -465,6 +633,8 @@
         "PackedStore",
         "CAS",
         "T01",
+        "T02",
+        "改名",
         "回执"
       ],
       "boundary": "目前支持本机管理。文件导入导出、跨设备同步和具体玩法的写入仍待接入。",
@@ -472,6 +642,7 @@
         "outcome": "verified",
         "summary": "验证主备版本、操作重送、切换隔离、回收恢复、删除中断和误操作保护。",
         "records": [
+          "session-host",
           "slots-host",
           "t01-host",
           "directory-tests",
@@ -480,8 +651,9 @@
       },
       "device": {
         "outcome": "verified",
-        "summary": "断网实点登录选档、主页切换、退出、回收与恢复。四档跨进程保留。",
+        "summary": "断网实点登录选档、改名、切换、退出、回收与恢复。最近一次冷启核对了五档的主备文件。",
         "records": [
+          "session-device",
           "slots-device",
           "t01-device",
           "directory-device",
@@ -612,11 +784,49 @@
       }
     },
     {
+      "id": "RUN-06",
+      "area": "profile",
+      "implementation": "available",
+      "title": "成员关注、已读与普通队伍预设",
+      "summary": "按存档保存关注、成员已读、各队名称和选入顺序，支持切换及清空预设。",
+      "keywords": ["成员", "编队", "队伍", "改名", "关注", "NEW", "T05", "T06"],
+      "boundary": "主线显式备战保存仅按原请求触发，实际开战和特殊模式另行验收。",
+      "host": {
+        "outcome": "verified",
+        "summary": "原版读写服务、跨进程恢复和非法输入保护通过。",
+        "records": ["members-host"]
+      },
+      "device": {
+        "outcome": "verified",
+        "summary": "改名后保存，断网强停后重进，切档隔离和 1-8 原版编队筛选通过。",
+        "records": ["members-device"]
+      }
+    },
+    {
+      "id": "RUN-07",
+      "area": "profile",
+      "implementation": "available",
+      "title": "钱包与理性恢复",
+      "summary": "点击主页理性加号查看恢复时间，使用持有的恢复道具或消耗欧泊购买理性。新档提供四名成员和 20 项物品。",
+      "keywords": ["钱包", "理性", "体力", "计时", "莹草", "欧泊", "T03", "T04", "T22"],
+      "boundary": "战斗扣除与返还、时段补给、复杂礼包和商店尚待接入。新档初始物品里没有恢复道具。",
+      "host": {
+        "outcome": "verified",
+        "summary": "原版服务、余额、时钟和旧档迁移回归通过。",
+        "records": ["wallet-host"]
+      },
+      "device": {
+        "outcome": "verified",
+        "summary": "断网实测改名、用药、购买和计时，旧档及新档分别验证。",
+        "records": ["wallet-device"]
+      }
+    },
+    {
       "id": "GAME-01",
       "area": "combat",
       "implementation": "planned",
-      "title": "编队、关卡与战斗",
-      "summary": "待实现编队、进入实际关卡、胜负结算、奖励发放和存档一致性。",
+      "title": "主线关卡与战斗",
+      "summary": "待接通从备战到实际开战、胜负结算、奖励发放和存档恢复的流程。",
       "keywords": [
         "关卡",
         "编队",
@@ -664,9 +874,9 @@
     {
       "id": "GAME-03",
       "area": "growth",
-      "implementation": "planned",
-      "title": "完整角色养成",
-      "summary": "待实现角色升级、技能、突破和相关状态更新。",
+      "implementation": "available",
+      "title": "成员提升与衣装",
+      "summary": "按实际材料提升等级、技能、突破和觉醒，并保存已获得的衣装与选择。",
       "keywords": [
         "养成",
         "突破",
@@ -674,17 +884,57 @@
         "升级",
         "角色详情"
       ],
-      "boundary": "普通角色详情已在主页基座实点。培养操作需覆盖消耗、业务状态、界面更新和重启。",
+      "boundary": "招募来源和完整主线交接另验。",
       "host": {
-        "outcome": "pending",
-        "summary": "待实现后加入宿主回归。",
-        "records": []
+        "outcome": "verified",
+        "summary": "单击、长按、突破、技能、觉醒、衣装与重启测试通过。",
+        "records": ["systems-host"]
       },
       "device": {
-        "outcome": "pending",
-        "summary": "待实点升级、技能与突破操作。",
-        "records": []
+        "outcome": "verified",
+        "summary": "实点提升、普攻升级、二星觉醒和换装，核对消耗与图鉴节点联动。",
+        "records": ["systems-device"]
       }
+    },
+    {
+      "id": "GAME-05", "area": "growth", "implementation": "available",
+      "title": "徽章", "summary": "徽章箱、穿脱、升级、锁定、重构和分解。",
+      "keywords": ["T11", "徽章", "词条", "装备"],
+      "boundary": "抽取权重、强化与重构采用列明的本地规则，普通新档没有额外徽章。",
+      "host": {"outcome":"verified","summary":"验证全表、重送和跨进程重构。","records":["systems-host"]},
+      "device": {"outcome":"verified","summary":"实点穿戴、强化至 12 级、重构预览中断恢复与确认替换。","records":["systems-device"]}
+    },
+    {
+      "id": "GAME-06", "area": "growth", "implementation": "available",
+      "title": "事迹与图鉴", "summary": "已获得的条目、回看、音乐收藏、领奖和图鉴成长。",
+      "keywords": ["T24", "事迹", "图鉴", "音乐", "CG"],
+      "boundary": "只展示已获内容，主线、深渊及活动来源分开接入。",
+      "host": {"outcome":"verified","summary":"验证可见成员奖励、成长节点、曲目顺序和冷启。","records":["systems-host"]},
+      "device": {"outcome":"verified","summary":"四份奖励入账，首节点显示攻击加 2。实点切歌、收藏和播放顺序调整。","records":["systems-device"]}
+    },
+    {
+      "id": "GAME-07", "area": "other", "implementation": "available",
+      "title": "单机探险队", "summary": "本地 NPC 组织、管理、馈礼、演练和会战。",
+      "keywords": ["T41", "探险队", "公会", "NPC", "会战"],
+      "boundary": "不连接真人，排名使用本机记录。会战未在挑战期实机验证。",
+      "host": {"outcome":"verified","summary":"验证组织权限、签到、战斗初始化和受控结果。","records":["systems-host"]},
+      "device": {"outcome":"verified","summary":"加入本地 NPC 队、领取馈礼，完成无属性演练，查看榜单与伤害明细。","records":["systems-device"]}
+    },
+    {
+      "id": "GAME-08", "area": "growth", "implementation": "available",
+      "title": "职介刻印与主刻印", "summary": "同职介共享三孔，支持替换、卸下、普通与幸运合成、强化及打磨。",
+      "keywords": ["T12", "刻印", "主刻印", "合成", "打磨"],
+      "boundary": "刻印 30 级、主刻印 40 级，增幅保持关闭。材料副本与商店另验。",
+      "host": {"outcome":"verified","summary":"核对 120 个刻印定义、四个职介成长表、同职介成员刷新和演练属性。","records":["systems-host"]},
+      "device": {"outcome":"verified","summary":"实测穿脱与替换、同职介加成、合成、打磨、冷启恢复和演练。","records":["seal-device"]}
+    },
+    {
+      "id": "GAME-09", "area": "other", "implementation": "available",
+      "title": "邮件、公告与兑换码", "summary": "存档内收信、领取附件、删除、离线公告与单机兑换。",
+      "keywords": ["T19","邮箱","邮件","公告","兑换码","礼品码"],
+      "boundary": "仅处理本机邮件和单机兑换码。各玩法的发信条件随对应系统接入。",
+      "host": {"outcome":"verified","summary":"核对原版消息、写盘中断、时间边界、切档和重送。","records":["mail-host"]},
+      "device": {"outcome":"verified","summary":"核对两个公告入口、邮件红点、领取、删除与单机兑换。","records":["mail-device"]}
     },
     {
       "id": "GAME-04",

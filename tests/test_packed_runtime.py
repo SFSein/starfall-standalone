@@ -11,6 +11,14 @@ from tools.toolchain import lua_command
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("name", ["clock", "items", "wallet", "energy", "mail"])
+def test_economy_modules(name):
+    run = subprocess.run([lua_command(), f"tests/lua/{name}_test.lua", "."], cwd=ROOT,
+                         capture_output=True, encoding="utf-8", errors="replace", timeout=30)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert name.upper() + "_OK" in run.stdout
+
+
 @pytest.mark.parametrize("unavailable", ("Graph", "InputText"))
 def test_slot_menu_render_failure_does_not_block_the_login_screen(tmp_path, unavailable):
     program = """
@@ -46,7 +54,11 @@ assert(not ui.get("save-manager"))
 def fixture(tmp_path, bootstrap):
     modules = tmp_path / "modules"
     modules.mkdir()
-    for name in ("StandaloneJson", "StandaloneSlots", "StandaloneSaveMenu", "StandaloneSaveView"):
+    for name in ("StandaloneJson", "StandaloneItems", "StandaloneClock", "StandaloneSlots", "StandaloneSaveMenu",
+                 "StandaloneSaveView", "StandaloneWallet", "StandaloneEnergy", "StandaloneMembers",
+                 "StandaloneTeams", "StandaloneGrowth", "StandaloneBadges", "StandaloneStory", "StandaloneGuild",
+                 "StandaloneGuildBattle", "StandaloneSeals", "StandaloneSealSynthesis",
+                 "StandaloneMail", "StandaloneNotices"):
         (modules / f"{name}.lua").write_bytes((ROOT / f"runtime/{name}.lua").read_bytes())
     (modules / "PackedStore.lua").write_text('''
 return {new=function(root, json, seed, mkdir, validate)
@@ -61,6 +73,7 @@ end}
     (modules / "StandaloneBootstrap.lua").write_text(bootstrap, encoding="utf-8")
     seed = tmp_path / "seed.json"
     seed.write_text(json.dumps({"actor": {"uin": 10001, "name": "单机 ]=] 玩家"},
+                               "items": [], "cards": [], "badges": [], "storyList": [],
                                "large": 9223372036854775806}, ensure_ascii=False), encoding="utf-8")
     root = tmp_path / "profile"
     (root / "StarfallStandalone/diagnostics").mkdir(parents=True)

@@ -76,7 +76,8 @@ local function navigationStartLevel()
   return level
 end
 
-local function makeCards(profile)
+local function makeCards(profile, shared)
+  if shared and shared.growth then return shared.growth.project(profile, shared) end
   local cards, fashions, seen = {}, {}, {}
   local attributeConfig = TableData.GetTable("BaseAttribute")
   for index, initial in ipairs(profile.cards) do
@@ -89,7 +90,7 @@ local function makeCards(profile)
       level = initial.level, grade = initial.grade, quality = initial.quality, exp = initial.exp,
       fashionId = face, ownFashionIds = {[face] = profile.actor.createStamp},
       gradeUpSkills = {}, wearBadgeUids = {}, badgeSuitIds = {}, badgeAttributes = {}, badgeId2Levels = {},
-      focus = false, handBookReward = false,
+      focus = initial.focus == true, handBookReward = false,
     }
     card.skill2Level = CardData.GetCardSkillFromConfig(card.cardId, card.quality, card.grade)
     card.attributes = CardData.CalculatorCardAttr(card, {})
@@ -105,11 +106,11 @@ local function makeCards(profile)
   return cards, fashions
 end
 
-local function buildReplies(profile, cards, fashions)
+local function buildReplies(profile, cards, fashions, dayBoundary)
   local actor = profile.actor
   local replies = {
-    EnterGameReq = function()
-      return {actorExist = true, actor = actor, sysStamp = os.time(), svrVersion = clientVersion,
+    EnterGameReq = function(_, context)
+      return {actorExist = true, actor = actor, sysStamp = context.now, svrVersion = clientVersion,
         settings = profile.settings, openSvrTime = actor.createStamp}
     end,
     GetActorInfoReq = function() return {actor = actor} end,
@@ -131,10 +132,9 @@ local function buildReplies(profile, cards, fashions)
       -- still opens features whose requirements depend only on local level.
       return {featureIds = request.featureIds or {}, openFeatureIds = {}}
     end,
-    HeartBeatReq = function()
-      local now = os.time()
-      return {maxResId = 0, sysStamp = now, resVersion = 415, debug = false,
-        loginDays = actor.loginDays, nextRreshDaySec = refreshBoundary(now)}
+    HeartBeatReq = function(_, context)
+      return {maxResId = 0, sysStamp = context.now, resVersion = 415, debug = false,
+        loginDays = actor.loginDays, nextRreshDaySec = dayBoundary(context.now)}
     end,
     GetAllCardFashionReq = function() return {ownFashions = fashions} end,
     GetSelfDetailInfoReq = function()
@@ -169,8 +169,6 @@ local function buildReplies(profile, cards, fashions)
     GetBattlePassInfoReq = {info = {}},
     PurchaseGetReq = {limitRecord = {}, monthCardDay = {}, monthCardReward = {}, isBought = false},
     GetTaskRefreshStampReq = {refreshStamp = {}},
-    GetAllMailsReq = {mails = {}},
-    GetAllNoticesReq = {normals = {}, drafts = {}},
   }
   for name, response in pairs(emptyReads) do
     replies[name] = function() return response end
@@ -178,23 +176,106 @@ local function buildReplies(profile, cards, fashions)
   return replies
 end
 
-function Bootstrap.install(store, trace, menu)
+-- Use the same instant on login, timer ticks and ordinary writes. Older slots
+-- may already have a purchase day even though they have no shared calendar.
+local function settle(draft, allocate, shared, now)
+  if shared.clockModule then
+    local energy = draft.actor.energy
+    local events, reason = shared.clockModule.settle(draft, shared.clock, now, energy and energy.buyDay)
+    if not events then return nil, reason end
+  end
+  if shared.guild then shared.guild.settle(draft, now) end
+  return shared.energy.settle(draft, shared, allocate, now)
+end
+
+-- Rebind reads to the latest snapshot. Writes always inspect the fresh draft,
+-- including when two requests were queued before the first one committed.
+function Bootstrap.bind(replies, snapshot, json, modules, shared)
+  local function write(name, apply, after, projectResult)
+    replies[name] = function(request, context)
+      if not context.session or not integer(context.sequence, 0) then return nil, "SESSION_CLOSED" end
+      local key = table.concat({name, snapshot.session, context.sequence}, ":")
+      local saved, reason = context.session:transact(key, request, function(draft, allocate)
+        local now = context.now or (shared and shared.clock:now())
+        local result, code = apply(draft, request, context.session, allocate, now)
+        if result and shared then
+          local settled, failure = settle(draft, allocate, shared, now)
+          if not settled then return nil, failure end
+        end
+        return result, code
+      end)
+      if not saved then return nil, reason end
+      local result = saved.receipt.result
+      if projectResult then
+        result, reason = projectResult(result, saved.profile, request, shared, saved)
+        if not result then return nil, reason or "INVALID_RESULT" end
+      end
+      return result, nil, after and function() after(saved.profile, request, saved) end, saved
+    end
+  end
+  -- Several member and badge screens persist their own sorting/hint
+  -- preferences through this existing account call. Only the owning slot
+  -- receives them. Do not take arbitrary account fields from a UI message.
+  if shared and shared.growth then
+    write("SaveSettingsReq", function(draft, request)
+      local raw, op = request.settings, request.opType or 0
+      if type(raw) ~= "string" or #raw > 65536 or not integer(op, 0)
+          or (op ~= 0 and (op < 3 or op > 12 or op == 6
+              or (request.value ~= "0" and request.value ~= "1"))) then
+        return nil, "INVALID_SETTINGS"
+      end
+      local ok, values = pcall(json.decode, raw)
+      if not ok or not json.isObject(values) then return nil, "INVALID_SETTINGS" end
+      for _, value in pairs(values) do
+        if type(value) ~= "number" and type(value) ~= "string" and type(value) ~= "boolean" then
+          return nil, "INVALID_SETTINGS"
+        end
+      end
+      draft.settings = raw
+      return {}
+    end)
+  end
+  for _, module in ipairs(modules) do module.bind(replies, snapshot.profile, write, json, shared) end
+end
+
+function Bootstrap.install(store, trace, menu, json, modules, shared)
   local net, pb = require("Net"), require("pb")
   if net.standalone then return end
+  -- Build 23 names both sides CheckItemEnoughReq in the generated lookup
+  -- tables. Restore the schema's response name for the offline dispatcher.
+  if shared and rawget(Proto.MsgNameByID, 1307) == "CheckItemEnoughReq"
+      and rawget(Proto.MsgNameByID, 101307) == "CheckItemEnoughReq" then
+    Proto.MsgIdByName.CheckItemEnoughReq = 1307
+    Proto.MsgIdByName.CheckItemEnoughRsp = 101307
+    Proto.MsgNameByID[101307] = "CheckItemEnoughRsp"
+    Proto.MsgName.CheckItemEnoughRsp = "CheckItemEnoughRsp"
+  end
   local loginWindow = require("LoginWindow")
   local waiter = require("MsgWaiter")
   local codes = ProtoEnum.RET_CODE
   local replies, generation, starting, skipAutoLogin = nil, 0, false, false
-  local loginWorker, retryGeneration, pendingSlot
+  local loginWorker, retryGeneration, pendingSlot, projectedRevision
+  local tick, due, purchaseDay, mailDue, nextMailUid
+  -- T04: every day boundary in this runtime comes from the same calendar.
+  local clock = shared and shared.clock
+  local function currentTime()
+    return clock and clock:now() or os.time()
+  end
+  local function dayBoundary(timestamp)
+    if clock then return clock:nextBoundary("day", timestamp) end
+    return refreshBoundary(timestamp)
+  end
 
-  local function warn(reason)
+  local function warn(reason, message)
     trace(reason)
-    FloatTipsUtil.ShowWarnTips("单机版暂不可用：" .. reason)
+    FloatTipsUtil.ShowWarnTips(message or ("单机版暂不可用：" .. reason))
   end
 
   local function discardAttempt()
+    if tick then UpdateManager.RemoveUpdateHandler(tick) end
+    due, purchaseDay = nil, nil
     generation = generation + 1
-    replies, starting = nil, false
+    replies, projectedRevision, starting = nil, nil, false
     retryGeneration = nil
     net.isConnect = false
     if menu then
@@ -244,6 +325,7 @@ function Bootstrap.install(store, trace, menu)
       if starting then abortStartup(reason) else warn(reason) end
     elseif ready then
       starting = false
+      if tick then UpdateManager.AddUpdateHandler(tick) end
       trace("home-initialized")
     end
   end
@@ -255,50 +337,122 @@ function Bootstrap.install(store, trace, menu)
       if already then return end
       onError = registered or fallback
     end
-    warn(tostring(name) .. " (" .. reason .. ")")
+    if shared and shared.seals and not pcall(shared.seals.rejected, name, menu and menu.slots.session) then
+      trace("seal-refresh-error " .. tostring(name))
+    end
+    -- The small mail/code toast clips the actionable part after a long
+    -- protocol name. Retain the full context in the local diagnostic log.
+    local short = name == "UseExchangeCodeReq" or name == "DeleteMailReq"
+        or name == "FetchMailAttachmentReq" or name == "MarkMailReadReq"
+    warn(tostring(name) .. " (" .. reason .. ")", short and reason)
     if onError then onError(code) end
   end
 
-  local function localSend(name, request, onResponse, onError, sequence, resend)
-    local command = rawget(Proto.MsgIdByName, name)
-    local responseName = command and rawget(Proto.MsgNameByID, command + 100000)
-    local responseId = responseName and command + 100000
-    if sequence == nil then
-      sequence = net.msgSequence
-      net.msgSequence = sequence + 1
-    end
-    if responseName and name ~= "HeartBeatReq" and name ~= "ClientAbnormalReportReq" then
-      MsgWaiter(responseName, name, function()
-        localSend(name, request, onResponse, onError, sequence, true)
-      end, sequence, onResponse, onError)
-    end
+  -- Unsolicited responses (item sync after a commit) travel the same dispatcher
+  -- the online server's replies use. The client keeps its own item cache, so a
+  -- commit that only changes the save would stay invisible until relogin.
+  local function push(name, payload)
     local current = generation
-    LeanTween.delayedCall(0.001, function()
-      if current ~= generation then return end
-      local handler = responseName and replies and replies[name]
-      if not handler then
-        refuse(name, responseId, sequence, codes.RC_NO_MSG_HANDLER, "当前版本未实现此功能", onError)
-        return
-      end
-      local ok, envelope = pcall(function()
-        local body = pb.encode(responseName, handler(request or {}))
-        assert(type(body) == "string", "protobuf response encoding failed")
-        local packet = pb.encode("Msg", {head = {cmd = responseId, sequence = sequence,
-          retCode = codes.RC_OK, resend = resend}, body = body})
-        assert(type(packet) == "string", "protobuf envelope encoding failed")
-        return packet
-      end)
-      if not ok then
-        trace("encode-error " .. responseName)
-        if starting then
-          abortStartup(responseName .. " (本地数据格式错误)")
-        else
-          refuse(name, responseId, sequence, codes.RC_PB_ERROR, "本地数据格式错误", onError)
-        end
-        return
-      end
-      dispatch(responseId, responseName, envelope, current)
+    local responseId = rawget(Proto.MsgIdByName, name)
+    if not responseId or rawget(Proto.MsgNameByID, responseId) ~= name then
+      trace("push-unknown " .. tostring(name))
+      return
+    end
+    local ok, envelope = pcall(function()
+      local body = pb.encode(name, payload)
+      assert(type(body) == "string", "protobuf push encoding failed")
+      local packet = pb.encode("Msg", {head = {cmd = responseId, sequence = net.msgSequence,
+        retCode = codes.RC_OK, resend = false}, body = body})
+      assert(type(packet) == "string", "protobuf envelope encoding failed")
+      return packet
     end)
+    if not ok then
+      trace("push-encode-error " .. tostring(name))
+      return
+    end
+    net.msgSequence = net.msgSequence + 1
+    dispatch(responseId, name, envelope, current)
+  end
+  local function project(snapshot, cards, fashions)
+    if not cards then cards, fashions = makeCards(snapshot.profile, shared) end
+    replies = buildReplies(snapshot.profile, cards, fashions, dayBoundary)
+    if modules then Bootstrap.bind(replies, snapshot, json, modules, shared) end
+    if shared and shared.growth then
+      replies.GetAllCardsReq = function() return {cardList=cards, syncKey=snapshot.revision} end
+    end
+    if shared then
+      due = shared.energy.deadline(snapshot.profile, shared.clock)
+      purchaseDay = snapshot.profile.actor.energy.buyDay
+      if shared.mail then
+        mailDue = shared.mail.deadline(snapshot.profile)
+        nextMailUid = snapshot.profile.mail and snapshot.profile.mail.nextUid or 1
+        due = math.min(due, mailDue)
+      end
+    end
+    projectedRevision = snapshot.revision
+    return cards, fashions
+  end
+
+  local function prepareAt(now)
+    return function(draft, allocate)
+      return settle(draft, allocate, shared, now)
+    end
+  end
+
+  -- The original purchase and exchange handlers read ActorData immediately.
+  -- Send the committed item changes before delivering either success response.
+  local function publish(saved, name)
+    local previousExpiry, previousUid = mailDue, nextMailUid
+    local cards, fashions = project(saved)
+    local change = shared.items.delta(ActorData.GetItems(), saved.profile.items)
+    if change then
+      change.cliReq = false
+      change.lastSyncKey = ActorData.GetItemSyncKey()
+      shared.syncKey = saved.revision
+      change.syncKey = shared.syncKey
+      push("SyncItemsRsp", change)
+    end
+    if shared.seals then shared.seals.publish(saved.profile, name, change) end
+    if shared.growth then shared.growth.sync(saved, cards, fashions, shared, push) end
+    -- A producer can send mail in its own transaction. Also evict expired
+    -- entries from the client cache when the shared timer reaches a deadline.
+    if shared.mail and (previousUid ~= nextMailUid or previousExpiry <= saved.profile.clock.seen) then
+      shared.mail.refresh(replies, saved.profile.clock.seen, push)
+    end
+  end
+
+  local function advance(session, now)
+    if not due or now < due then return true end
+    local oldDay = purchaseDay
+    local saved, reason = session:transact(nil, {kind="recovery", deadline=due}, prepareAt(now))
+    if not saved then return nil, reason end
+    publish(saved)
+    if session:isCurrent() and oldDay ~= purchaseDay and shared.guild then
+      shared.guild.refresh(saved.profile, now, push)
+    end
+    if session:isCurrent() and EnergyData and EnergyData.info and WinResConfig.EnergyWindow
+        and UIMgr:IsWindowOpen(WinResConfig.EnergyWindow.name) then
+      push("GetEnergyRecoverInfoRsp", replies.GetEnergyRecoverInfoReq())
+      -- UPDATE_TIME only redraws timers. Redraw today's purchase counter
+      -- after a day change even when a full balance produced no item delta.
+      if oldDay ~= purchaseDay then
+        UIMgr:SendWindowMessage(WinResConfig.EnergyWindow.name, WindowMsgEnum.Common.E_MSG_ITEM_CHANGE)
+      end
+    end
+    return true
+  end
+
+  if shared then
+    local lastCheck
+    tick = function()
+      if starting or not due or not menu.slots.session then return end
+      local now = currentTime()
+      if now == lastCheck then return end
+      lastCheck = now
+      if now < due then return end
+      local ok, saved, failure = pcall(advance, menu.slots.session, now)
+      if not ok or not saved then trace("recovery-error " .. tostring(failure or saved)) end
+    end
   end
 
   local storageMessages = {
@@ -308,7 +462,162 @@ function Bootstrap.install(store, trace, menu)
     STORAGE_ERROR = "存档读写失败，请检查可用空间",
     REVISION_CONFLICT = "存档已更新，请重新进入",
     COUNTER_EXHAUSTED = "存档计数已达上限，无法保存",
+    INVALID_MEMBER = "请检查当前存档的成员和已解锁内容",
+    INVALID_TEAM = "请检查编队名称和成员",
+    INVALID_FORMATION = "请检查当前关卡的站位、队长和总攻顺序",
+    INVALID_ITEM = "物品不可用",
+    INVALID_SEAL = "请检查刻印的职介、槽位和数量",
+    SEAL_LOCKED = "刻印需账号30级",
+    MAIN_SEAL_LOCKED = "主刻印需账号40级",
+    SEAL_NOT_READY = "主刻印达到当前等级上限后才能打磨",
+    SEAL_LEVEL_MAX = "已达当前刻印等级上限",
+    SEAL_AMPLIFY_LOCKED = "当前版本未开放刻印增幅",
+    ITEM_NOT_EXIST = "物品不存在",
+    ITEM_NOT_ENOUGH = "物品数量不足",
+    ENERGY_EXCHANGE_UNAVAILABLE = "该物品不能兑换理性",
+    INVALID_ENERGY_EXCHANGE = "兑换数量不正确",
+    INVALID_TIMES_TYPE = "购买类型不支持",
+    INVALID_BUY_TIMES = "购买次数超出范围",
+    INVALID_BUY_CONFIG = "购买配置缺失",
+    ITEM_UID_EXHAUSTED = "物品编号已达上限",
+    ITEM_OVERFLOW = "物品数量超出上限",
+    ENERGY_OVERFLOW = "补充后将超出理性存储上限",
+    MAIL_NOT_EXIST = "邮件不存在",
+    MAIL_EXPIRED = "邮件已过期",
+    MAIL_ALREADY_FETCHED = "附件已领取",
+    MAIL_NO_ATTACHMENT = "这封邮件没有附件",
+    MAIL_NOT_FETCHED = "请先领取附件",
+    MAIL_CANNOT_DELETE = "这封邮件不能删除",
+    MAIL_UID_EXHAUSTED = "邮件编号已达上限",
+    INVALID_MAIL = "邮件数据不合法",
+    EXCHANGE_CODE_INVALID = "兑换码无效",
+    EXCHANGE_CODE_USED = "兑换码已使用",
+    INVALID_GROWTH = "请检查成员等级、消耗与开放条件",
+    MEMBER_CAP = "已达当前阶段上限",
+    INVALID_SKILL = "技能未解锁或已达上限",
+    INVALID_FASHION = "衣装尚未获得或不属于该成员",
+    INVALID_SETTINGS = "本次偏好设置未保存",
+    INVALID_BADGE = "请检查徽章及其穿戴状态",
+    BADGE_LEVEL_MAX = "徽章已达等级上限",
+    BADGE_HAS_WEAR = "请先卸下徽章",
+    BADGE_NOT_WEAR = "徽章尚未穿戴",
+    BADGE_NO_DECOMPOSE = "该徽章无法拆解",
+    BADGE_FULL = "徽章库存已满",
+    BADGE_RESET_PENDING = "请先处理上次重构结果",
+    INVALID_STORY = "事迹尚未解锁或记录无效",
+    INVALID_PLAYLIST = "请检查曲目和播放列表",
+    NO_HANDBOOK_REWARD = "当前没有可领取的图鉴奖励",
+    INVALID_HANDBOOK = "请检查图鉴节点和可用觉醒星",
+    INVALID_PLOT = "当前剧情尚未开启或步骤无效",
+    INVALID_GUILD = "请检查本地探险队设置",
+    GUILD_LOCKED = "探险队需12级",
+    GUILD_NO_PERMISSION = "当前职位或投票状态不允许此操作",
+    GUILD_WAR_LOCKED = "会战挑战期暂不能退队、解散或移除队员",
+    GUILD_SIGNED = "今天已领过探险队馈礼",
+    GUILD_CLOCK = "本机时间早于存档，请校正时间",
+    GUILD_NOT_IN = "请先加入本地探险队",
+    GUILD_NAME_OCCUPIED = "本地已有同名探险队",
+    GUILD_JOIN_CD = "退队后需等待24小时方可再次加入或创建",
+    GUILD_BATTLE_INVALID = "请重新进入探险队战斗",
+    GUILD_WAR_CLOSED = "会战不在开放时间",
+    GUILD_WAR_LIMIT = "本日会战次数已用完",
+    GUILD_TASK_UNAVAILABLE = "当前会战任务尚未完成或已领取",
+    GUILD_REJECT_JOIN = "暂时无法加入该探险队",
+    GUILD_MEMBER_MAX = "该探险队人数已满",
+    GUILD_HAS_IN = "已经加入探险队",
+    GUILD_NO_RECORD = "本机没有这场战斗记录",
+    BATTLE_UNAVAILABLE = "当前仅开放探险队演练和会战",
   }
+
+  local function localSend(name, request, onResponse, onError, sequence, resend)
+    -- SealMgr reuses the live socket list. Freeze this intent before
+    -- deferring delivery so a second tap cannot mutate the first request.
+    if name == "WearSealReq" and type(request) == "table" and type(request.sealIds) == "table" then
+      local captured = {}
+      for k,v in pairs(request) do captured[k] = v end
+      captured.sealIds = {}
+      for k,v in pairs(request.sealIds) do captured.sealIds[k] = v end
+      request = captured
+    end
+    local current = generation
+    local session = menu and menu.slots.session
+    local function active()
+      return current == generation and (not menu or session == menu.slots.session)
+    end
+    local command = rawget(Proto.MsgIdByName, name)
+    local responseName = command and rawget(Proto.MsgNameByID, command + 100000)
+    local responseId = responseName and command + 100000
+    if sequence == nil then
+      sequence = net.msgSequence
+      net.msgSequence = sequence + 1
+    end
+    if responseName and name ~= "HeartBeatReq" and name ~= "ClientAbnormalReportReq" then
+      MsgWaiter(responseName, name, function()
+        if not active() then return end
+        localSend(name, request, onResponse, onError, sequence, true)
+      end, sequence, onResponse, onError)
+    end
+    LeanTween.delayedCall(0.001, function()
+      if not active() then return end
+      if not (responseName and replies and replies[name]) then
+        refuse(name, responseId, sequence, codes.RC_NO_MSG_HANDLER, "当前版本未实现此功能", onError)
+        return
+      end
+      local ok, envelope, rejection, after, committed = pcall(function()
+        -- Resolve at delivery time. An earlier request in this queue may have
+        -- committed after both requests were registered with MsgWaiter.
+        if session and projectedRevision ~= session:revision() then
+          local latest, reason = session:read()
+          if not latest then return nil, reason end
+          project(latest)
+        end
+        -- Sample on delivery, never when queuing. A request crossing 05:00
+        -- must be priced, debited and settled in one period. Keep the time
+        -- out of the request payload so retries still match their receipt.
+        local now = currentTime()
+        if shared and not starting then
+          local settled, reason = advance(session, now)
+          if not settled then return nil, reason end
+          if not active() then return nil, "SESSION_CLOSED" end
+        end
+        local result, reason, complete, saved = replies[name](request or {}, {
+          session = session, sequence = sequence, resend = resend, now = now,
+        })
+        if result == nil then return nil, reason end
+        local body = pb.encode(responseName, result)
+        assert(type(body) == "string", "protobuf response encoding failed")
+        local packet = pb.encode("Msg", {head = {cmd = responseId, sequence = sequence,
+          retCode = codes.RC_OK, resend = resend}, body = body})
+        assert(type(packet) == "string", "protobuf envelope encoding failed")
+        return packet, nil, complete, saved
+      end)
+      if not active() then return end
+      if ok and not envelope then
+        trace("request-rejected " .. name .. " " .. tostring(rejection))
+        local message = storageMessages[rejection] or "操作未完成，请重试"
+        if starting then abortStartup(message)
+        else refuse(name, responseId, sequence, codes.RC_INTERNAL_DATA_ERROR, message, onError) end
+        return
+      end
+      if not ok then
+        trace("encode-error " .. responseName)
+        if starting then
+          abortStartup(responseName .. " (本地数据格式错误)")
+        else
+          refuse(name, responseId, sequence, codes.RC_PB_ERROR, "本地数据格式错误", onError)
+        end
+        return
+      end
+      if shared and committed and not pcall(publish, committed, name) then
+        trace("refresh-error " .. name)
+        refuse(name, responseId, sequence, codes.RC_INTERNAL_DATA_ERROR, "存档已提交，请重新进入刷新", onError)
+        return
+      end
+      if not active() then return end
+      dispatch(responseId, responseName, envelope, current)
+      if after and active() and not pcall(after) then trace("refresh-error " .. name) end
+    end)
+  end
 
   local function failLogin(reason)
     skipAutoLogin = true
@@ -339,9 +648,9 @@ function Bootstrap.install(store, trace, menu)
       actor.level = startLevel
     end
     if firstLogin then
-      actor.createStamp = os.time()
+      actor.createStamp = currentTime()
     end
-    local configured, cards, fashions = pcall(makeCards, snapshot.profile)
+    local configured, cards, fashions = pcall(makeCards, snapshot.profile, shared)
     if not configured then
       trace("card-config-error " .. tostring(cards))
       return failLogin("INVALID_CARD_CONFIG")
@@ -365,22 +674,29 @@ function Bootstrap.install(store, trace, menu)
       if snapshot.revision ~= expectedRevision + 1 then return failLogin("REVISION_CONFLICT") end
     end
     local previousRevision = snapshot.revision
-    snapshot, failure = store:beginSession(previousRevision, menu and os.time() or nil)
+    local timestamp = currentTime()
+    if menu then
+      if shared then shared.syncKey = 1 end
+      snapshot, failure = menu.slots:beginSession(previousRevision, timestamp, shared and prepareAt(timestamp))
+    else
+      snapshot, failure = store:beginSession(previousRevision)
+    end
     if current ~= generation then return end
     if not snapshot then return failLogin(failure) end
     if snapshot.revision ~= previousRevision + 1 then return failLogin("REVISION_CONFLICT") end
     if not validProfile(snapshot.profile) then return failLogin("INVALID_PROFILE") end
     if recovered then trace("storage-recovered") end
-    replies = buildReplies(snapshot.profile, cards, fashions)
+    project(snapshot, cards, fashions)
+    if shared and shared.growth then shared.growth.start(shared, snapshot, cards, fashions) end
+    if shared and SettingUtil then SettingUtil.savedSetting = {} end
     starting = true
     net.reconnectEnable = true
     trace("local-session " .. tostring(snapshot.session) .. (menu and (" slot=" .. menu.slots.active) or ""))
-    local timestamp = os.time()
     LoginData.ClearData()
     LoginData.SetSeverTime(timestamp)
     LoginData.SetSeverVersion(clientVersion)
     LoginData.SetTimeScale(1)
-    LoginData.SetRefreshDaySec(refreshBoundary(timestamp))
+    LoginData.SetRefreshDaySec(dayBoundary(timestamp))
     LoginData.SaveTimezoneOffset(0)
     LoginData.SaveLoginData({openId = snapshot.profile.actor.openId, token = "standalone-session"})
     GuideMgr.jumpNewHand = true
@@ -485,7 +801,6 @@ function Bootstrap.install(store, trace, menu)
   net.Connect = startLogin
   LoginMgr.ConnectLoginServer = startLogin
   LoginMgr.ConnectSDKAuth = startLogin
-  LoginMgr.GetLandNotice = function() warn("单机版无在线公告") end
   LoginMgr.Register = function() warn("单机版已内置本地账号") end
   LoginMgr.OpenBugReport = function() warn("单机版无在线反馈服务") end
   LoginMgr.OpenUserCenter = function() warn("单机版无在线用户中心") end
@@ -501,6 +816,8 @@ function Bootstrap.install(store, trace, menu)
       startLogin()
     end
   end
+  if shared and shared.mail then shared.mail.install(trace) end
+  if shared and shared.notices then shared.notices.install(trace) end
   trace("installed")
 end
 

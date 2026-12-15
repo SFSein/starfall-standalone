@@ -342,21 +342,25 @@ function SimpleCopy(source)
   return result
 end
 function MergeTable(target, source)
-  for key, value in pairs(source) do target[key] = value end
+  for key, value in pairs(source) do
+    local found = target[key]
+    if found then
+      found.value = found.value + value.value
+      found.valuePer = found.valuePer + value.valuePer
+    else target[key] = value end
+  end
+end
+function table.getLen(tbl)
+  local n = 0
+  for _ in pairs(tbl) do n=n+1 end
+  return n
 end
 function Split(value, separator)
   local result = {}
   for part in (value .. separator):gmatch("(.-)" .. separator) do result[#result + 1] = part end
   return result
 end
-function GetAddAttrList(source)
-  local result = {}
-  for _, attr in ipairs(source or {}) do
-    local value, id, percent = table.unpack(Split(attr, ":"))
-    result[tonumber(id)] = {value = tonumber(value), valuePer = tonumber(percent)}
-  end
-  return result
-end
+GetAddAttrList = dofile("tests/lua/host_attributes.lua")
 function table.contain(list, value)
   for _, candidate in pairs(list) do if candidate == value then return true end end
   return false
@@ -371,7 +375,14 @@ OprRecordUtil = {Clear = function() end}
 FriendData = {InitFriendData = function() end}
 AbyssExploreData = {SetManorInfo = function() end}
 DailyTaskData = {InitTaskData = function() end}
-SealData = {UpdateSealInfo = function() end}
+function table.clear(t) for k in pairs(t) do t[k]=nil end end
+function table.keyof(t, value, field)
+  for k, v in pairs(t) do
+    if (field and v[field] or v) == value then return k end
+  end
+end
+SealData = originalRequire("SealData")
+SealMgr = originalRequire("SealMgr")
 function ld(_, callback) if callback then callback() end end
 for _, name in ipairs({"LoadSensitiveWord", "Land_LandByName", "Land_LandTestByName"}) do
   package.loaded[name] = true
@@ -473,7 +484,486 @@ elseif case == "last-initial-reply" then
 end
 
 local loginWindow = originalRequire("LoginWindow")
-if case == "packed-slots" then
+if case == "packed-wallet" or case == "packed-wallet-restart" then
+  -- Exercise the actual service, config tables, response envelopes and item cache.
+  local first = case == "packed-wallet"
+  local now = 1797000000 + (first and 0 or 90000)
+  os.time = function() return now end
+  EnergyData = {}
+  windows.EnergyWindow = {name="EnergyWindow"}
+  WindowMsgEnum.EnergyWindow = {UPDATE_TIME=4,BUY_ENERGY=2,USE_ENERGY=3}
+  originalRequire("EnergyService")
+  local path = bridgePath .. "profile.json"
+  local function state() return Json.decode(read(path)).profile end
+  local function count(id) return ActorData.GetItemCount(id) end
+  local function query(expected, bought)
+    EnergyService.GetEnergyRecoverInfoReq()
+    drain()
+    assert(EnergyData.info, "missing GetEnergyRecoverInfoRsp.info")
+    assert(EnergyData.info.curEnergy==expected and EnergyData.info.energyRecoverLimit==90)
+    assert(EnergyData.info.maxBuyTimes==8 and EnergyData.info.curBuyTimes==bought)
+    assert(count(21000004)==expected and #waiter.waitMsgTable==0 and not waiting)
+  end
+  loginWindow.OnShowAnimationEnd()
+  if first then
+    menu.create("QA")
+    local doc = Json.decode(read(path))
+    local p = doc.profile
+    local expected = {}
+    for tuple in TableData.GetConfig(70010001, "BaseFixed").array_value:gmatch("[^|]+") do
+      expected[tuple] = true
+    end
+    for _, item in ipairs(p.items) do
+      local tuple = "1:"..item.itemId..":"..item.count
+      assert(expected[tuple],tuple)
+      expected[tuple] = nil
+    end
+    for _, card in ipairs(p.cards) do
+      local tuple = "2:"..card.cardId..":1"
+      assert(expected[tuple],tuple)
+      expected[tuple] = nil
+    end
+    assert(next(expected)==nil)
+    local energy = require("StandaloneEnergy")
+    for i, value in ipairs({30,120,30,60,120,300}) do assert(energy.rateOf(21110000+i)==value) end
+    assert(not energy.rateOf(21000024))
+    -- Legacy ledger counted cards only. Items already exist above lastUid.
+    p._store.lastUid = 4
+    for _, row in ipairs(p.items) do if row.itemId==21000004 then row.count=20 end end
+    p.items[#p.items+1] = {itemId=21110004,itemUid=501,uin=10001,count=1,expireStamp=now+7200}
+    p.actor.energy={nextRecoverStamp=now-361}
+    write(path, Json.encode(doc))
+  else
+    menu.click("slot-1")
+  end
+  menu.choose()
+  drain()
+  assert(ActorMgr.necessaryInfoSuccess and beginHome==1, "old slot did not load")
+  assert(state()._store.lastUid>=501)
+  if first then
+    assert(count(21000004)==22, "offline ticks must be visible at home")
+    local before = read(path)
+    query(22,0)
+    query(22,0)
+    assert(before==read(path), "opening the window repeatedly must not grow receipts")
+    menu.attach()
+    menu.click("manage-saves")
+    menu.click("rename")
+    menu.get("label-input").text="Medicine"
+    menu.click("confirm")
+    menu.click("close")
+    local deliveries = {}
+    function UIMgr:SendWindowMessage(window, event)
+      if window=="EnergyWindow" then
+        deliveries[event]={count(21000004),count(21000001),count(21110004)}
+      end
+    end
+    EnergyService.ExchangeEnergyReq({[501]=1})
+    drain()
+    assert(deliveries[3] and deliveries[3][1]==82 and deliveries[3][3]==0)
+    assert(not ActorData.GetItemInfoByUid(501))
+    assert(state()._store.slotName=="Medicine")
+    now=now+359
+    for callback in pairs(activeUpdates) do
+      if callback~=LoginMgr.HeartBeatCheckLoop then callback() end
+    end
+    drain()
+    assert(count(21000004)==83, "idle recovery must reach the original item cache")
+    query(83,0)
+    local purchaseSequence = Net.msgSequence
+    EnergyService.BuyCountResourceReq(1)
+    drain()
+    assert(deliveries[2] and deliveries[2][1]==183 and deliveries[2][2]==1440)
+    assert(EnergyData.info.curBuyTimes==1, "buy response must index timesType")
+    query(183,1)
+    local balance = read(path)
+    Net.Send("BuyCountResourceReq",{timesType=1,count=1},nil,nil,purchaseSequence,true)
+    drain()
+    assert(read(path)==balance and count(21000001)==1440 and count(21000004)==183)
+    local exact = {{tupleType=1,itemId=21000001,count=1440}}
+    local enough
+    Net.Send("CheckItemEnoughReq",{items=exact},function(r) enough = r.enough end)
+    drain()
+    assert(enough==true)
+    local invalid = {{tupleType=1,itemId=21000001,count=800},{tupleType=1,itemId=21000001,count=800}}
+    enough = nil
+    Net.Send("CheckItemEnoughReq",{items=invalid},function(r) enough = r.enough end)
+    drain()
+    assert(enough==false, "item preflight must resolve its callback for a combined shortfall")
+    Net.Send("ConsumeItemReq",{items=invalid})
+    drain()
+    assert(read(path)==balance and count(21000001)==1440)
+    Net.Send("ConsumeItemReq",{items={{tupleType=1,itemId=21000003,count=5000}}})
+    drain()
+    assert(count(21000003)==0 and count(21000001)==1440)
+    ActorService.SyncItemsReq()
+    drain()
+    assert(count(21000003)==0 and count(21000001)==1440 and count(21110004)==0)
+    menu.click("manage-saves")
+    menu.create("Fresh")
+    menu.choose()
+    menu.click("confirm")
+    loginWindow.OnShowAnimationEnd()
+    drain()
+    assert(#ActorData.GetItems()==20 and #ActorData.GetCardList()==4)
+    query(80,0)
+    assert(count(21000001)==1500 and count(21000003)==5000)
+  else
+    if state()._store.slotName~="Medicine" then error("wrong save") end
+    query(183,0)
+    assert(count(21000001)==1440 and count(21000003)==0 and count(21110004)==0)
+    EnergyService.BuyCountResourceReq(1)
+    drain()
+    assert(count(21000001)==1380)
+    now=now-90000
+    query(283,1)
+    local switchedDay, clockRefresh = false, false
+    local isOpen = UIMgr.IsWindowOpen
+    UIMgr.IsWindowOpen = function(self, name)
+      if name=="EnergyWindow" then return true end
+      return isOpen(self, name)
+    end
+    function UIMgr:SendWindowMessage(window, event)
+      if window=="EnergyWindow" then
+        if event==WindowMsgEnum.EnergyWindow.UPDATE_TIME then clockRefresh=true end
+        if event==WindowMsgEnum.Common.E_MSG_ITEM_CHANGE then switchedDay=true end
+      end
+    end
+    now=now+3*86400
+    for callback in pairs(activeUpdates) do
+      if callback~=LoginMgr.HeartBeatCheckLoop then callback() end
+    end
+    drain()
+    assert(clockRefresh and switchedDay and EnergyData.info.curBuyTimes==0)
+    assert(count(21000004)==283 and count(21000001)==1380)
+    -- Queue two different requests before either is delivered. Both would
+    -- independently pass against the old balance. Only the first can commit.
+    local revision = Json.decode(read(path)).revision
+    EnergyService.BuyCountResourceReq(1)
+    Net.Send("ConsumeItemReq",{items={{tupleType=1,itemId=21000001,count=1380}}})
+    drain()
+    assert(Json.decode(read(path)).revision==revision+1)
+    assert(count(21000001)==1320 and count(21000004)==383)
+    query(383,1)
+    ActorService.SyncItemsReq()
+    drain()
+    assert(count(21000001)==1320 and count(21000004)==383)
+  end
+  local log = read(bridgePath .. "diagnostics/lua.log")
+  assert(not log:find("dispatch-error") and not log:find("push-") and not log:find("encode-error"),log)
+elseif case == "packed-calendar" or case == "packed-calendar-restart" then
+  -- T04 follow-up (#35): the calendar is armed by the login settlement and
+  -- advanced by the same timer commit that settles energy. The composed
+  -- entry, the original callbacks and the real profile.json are exercised.
+  local first = case == "packed-calendar"
+  local Clock = require("StandaloneClock")
+  local probe = Clock.new()
+  local now = first and 1797000000 or 1797090000
+  os.time = function() return now end
+  local path = bridgePath .. "profile.json"
+  local function doc() return Json.decode(read(path)) end
+  local function state() return doc().profile end
+  local function pulse()
+    for callback in pairs(activeUpdates) do
+      if callback ~= LoginMgr.HeartBeatCheckLoop then callback() end
+    end
+    drain()
+  end
+  local keys = probe:keys(now)
+  loginWindow.OnShowAnimationEnd()
+  if first then
+    menu.create("Calendar")
+    local created = doc()
+    assert(created.profile.clock == nil, "a fresh slot must not carry a calendar before login")
+    menu.choose()
+    drain()
+    assert(beginHome == 1 and ActorMgr.necessaryInfoSuccess, "first entry did not reach home")
+    local p = state()
+    assert(p.clock and p.clock.day == keys.day and p.clock.week == keys.week and p.clock.month == keys.month,
+      "first home must already expose day/week/month keys")
+    assert(p.clock.seen == now, "first home must record the settlement instant")
+    assert(p.actor.energy.buyDay == keys.day, "energy calendar and period keys must agree")
+    assert(doc().revision == created.revision + 2, "only createStamp save and login may write")
+  else
+    menu.click("slot-1")
+    local before = doc()
+    menu.choose()
+    drain()
+    assert(beginHome == 1 and ActorMgr.necessaryInfoSuccess, "restart did not reach home")
+    local p = state()
+    assert(p.clock.day == keys.day and p.clock.week == keys.week and p.clock.month == keys.month,
+      "next-day cold start must advance the keys during login")
+    assert(p.clock.seen == now)
+    local armedSeen = p.clock.seen
+    assert(p.actor.energy.buyDay == keys.day)
+    assert(p.actor.energy.curBuyTimes == 0, "no purchase should be needed to advance the day")
+    assert(doc().revision == before.revision + 1, "cold-start settlement must be the login commit itself")
+    -- Roll the wall clock back 90,000 seconds; a write must not rewind the keys.
+    now = now - 90000
+    assert(probe:key("day", now) < keys.day)
+    local settled = doc().revision
+    Net.Send("BuyCountResourceReq", {timesType=1, count=1})
+    drain()
+    local after = state()
+    assert(doc().revision == settled + 1)
+    assert(after.clock.day == keys.day and after.clock.week == keys.week and after.clock.month == keys.month,
+      "a backwards clock change must not rewind the calendar")
+    assert(after.clock.seen == armedSeen, string.format("a rollback must not move seen: %s -> %s (now %s)",
+      tostring(armedSeen), tostring(after.clock.seen), tostring(now)))
+    assert(after.actor.energy.buyDay == keys.day)
+    -- Online crossing: three more days, then the existing timer callback.
+    now = now + 3 * 86400
+    local later = probe:keys(now)
+    local beforeTick = doc().revision
+    pulse()
+    local ticked = state()
+    assert(ticked.clock.day == later.day and ticked.clock.week == later.week and ticked.clock.month == later.month,
+      "online crossing must settle the calendar through the timer")
+    assert(ticked.clock.seen == now)
+    assert(ticked.actor.energy.buyDay == later.day)
+    assert(doc().revision == beforeTick + 1, "the timer settlement must be exactly one commit")
+    local settledBytes = read(path)
+    pulse()
+    pulse()
+    assert(read(path) == settledBytes, "repeated refresh must not settle twice")
+    Net.Send("GetEnergyRecoverInfoReq", {})
+    drain()
+    assert(read(path) == settledBytes, "reading energy must not write a settlement")
+    -- The next ordinary write reuses the same clock without moving the keys.
+    Net.Send("BuyCountResourceReq", {timesType=1, count=1})
+    drain()
+    local bought = state()
+    assert(doc().revision == beforeTick + 2)
+    assert(bought.clock.day == later.day and bought.clock.seen == now)
+    assert(bought.actor.energy.curBuyTimes == 1, "a purchase after the crossing belongs to the new day")
+    -- Heartbeat is answered by the same clock. The original Net.Send has no
+    -- waiter for this response, so read the envelope as the dispatcher sees it.
+    local beats = {}
+    local previousDispatch = Net.LuaMsgDispatcher
+    Net.LuaMsgDispatcher = function(message, data)
+      if message == Proto.MsgIdByName.HeartBeatRsp then
+        local packet = pb.decode("Msg", data)
+        beats[#beats + 1] = pb.decode("HeartBeatRsp", packet.body)
+      end
+      return previousDispatch(message, data)
+    end
+    Net.Send("HeartBeatReq", {})
+    drain()
+    Net.LuaMsgDispatcher = previousDispatch
+    local beat = beats[1]
+    assert(beat and beat.sysStamp == now and beat.nextRreshDaySec == probe:nextBoundary("day", now),
+      "heartbeat must read the shared clock")
+  end
+elseif case == "packed-calendar-cutover" or case == "packed-calendar-legacy" then
+  -- Monday 2027-02-01 05:00 UTC+8 is a day, week and month boundary.
+  local boundary = 1801429200
+  local now = boundary - 1
+  os.time = function() return now end
+  local path = bridgePath .. "profile.json"
+  local function doc() return Json.decode(read(path)) end
+  local function coins() return ActorData.GetItemCount(21000001) end
+  EnergyData = {}
+  windows.EnergyWindow = {name="EnergyWindow"}
+  WindowMsgEnum.EnergyWindow = {UPDATE_TIME=4,BUY_ENERGY=2,USE_ENERGY=3}
+  originalRequire("EnergyService")
+  loginWindow.OnShowAnimationEnd()
+  menu.create("Reset")
+  local legacy = case == "packed-calendar-legacy"
+  if legacy then
+    -- An older build has already charged the first purchase on Monday.
+    -- The clock was moved back before the first login with this build.
+    local old = doc()
+    local p = old.profile
+    assert(p.clock == nil)
+    p.actor.createStamp = boundary - 86400
+    p.actor.energy = {buyDay=20850,curBuyTimes=1,maxBuyTimes=8,nextRecoverStamp=0,recoverDoneStamp=0}
+    for _, row in ipairs(p.items) do
+      if row.itemId == 21000001 then row.count = 1440 end
+      if row.itemId == 21000004 then row.count = 180 end
+    end
+    write(path, Json.encode(old))
+  end
+  menu.choose()
+  drain()
+  assert(beginHome == 1 and ActorMgr.necessaryInfoSuccess)
+  EnergyService.GetEnergyRecoverInfoReq()
+  drain()
+  if legacy then
+    local p = doc().profile
+    assert(p.clock.day == 20850 and p.clock.week == 2978 and p.clock.month == 24325,
+      "legacy calendar must respect the latest recorded purchase day")
+    assert(p.clock.day == p.actor.energy.buyDay and p.clock.seen == boundary)
+    assert(coins() == 1440 and EnergyData.info.curBuyTimes == 1)
+    local before = read(path)
+    now = boundary
+    for callback in pairs(activeUpdates) do
+      if callback ~= LoginMgr.HeartBeatCheckLoop then callback() end
+    end
+    drain()
+    assert(read(path) == before, "returning to the recorded day must not reset purchases twice")
+    EnergyService.BuyCountResourceReq(1)
+    drain()
+    assert(coins() == 1360 and doc().profile.actor.energy.curBuyTimes == 2)
+  else
+    EnergyService.BuyCountResourceReq(1)
+    drain()
+    assert(coins() == 1440 and EnergyData.info.curBuyTimes == 1)
+    local revision = doc().revision
+    -- The first read is before reset. Any subsequent read sees the new day.
+    local reads = 0
+    os.time = function()
+      reads = reads + 1
+      return reads == 1 and boundary - 1 or boundary
+    end
+    local purchaseSequence = Net.msgSequence
+    EnergyService.BuyCountResourceReq(1)
+    drain()
+    local paid = doc()
+    assert(coins() == 1360 and EnergyData.info.curBuyTimes == 2)
+    assert(paid.profile.actor.energy.curBuyTimes == EnergyData.info.curBuyTimes,
+      "purchase response and committed counter disagree across 05:00")
+    assert(paid.profile.clock.day == 20849 and paid.profile.actor.energy.buyDay == 20849)
+    assert(paid.revision == revision + 1 and reads == 1)
+    -- Only the next request sees the new period, even if it is a read.
+    now = boundary
+    os.time = function() return now end
+    EnergyService.GetEnergyRecoverInfoReq()
+    drain()
+    local reset = doc()
+    assert(reset.profile.clock.day == 20850 and reset.profile.actor.energy.buyDay == 20850)
+    assert(reset.revision == paid.revision + 1 and EnergyData.info.curBuyTimes == 0)
+    -- A late response to yesterday's request must not overwrite today's
+    -- counter. The original receipt remains available without another debit.
+    local beforeReplay = read(path)
+    Net.Send("BuyCountResourceReq",{timesType=1,count=1},nil,nil,purchaseSequence,true)
+    drain()
+    assert(read(path) == beforeReplay and coins() == 1360)
+    assert(EnergyData.info.curBuyTimes == 0, "replay restored yesterday's purchase count")
+    EnergyService.BuyCountResourceReq(1)
+    drain()
+    assert(coins() == 1300 and doc().profile.actor.energy.curBuyTimes == 1)
+  end
+elseif case:match("^packed%-seals") then
+  assert(loadfile(root .. "/tests/lua/seals_test.lua"))(case, loginWindow, menu, drain, bridgePath, read, waiter, windows)
+elseif case:match("^packed%-growth") then
+  assert(loadfile(root .. "/tests/lua/growth_test.lua"))(case, loginWindow, menu, drain, bridgePath, read, waiter, windows)
+elseif case == "packed-mail" or case == "packed-mail-restart" then
+  assert(loadfile(root .. "/tests/lua/mail_client_test.lua"))(
+    case, loginWindow, menu, drain, bridgePath, read, waiter, userWarnings, activeUpdates)
+elseif case == "packed-story" or case == "packed-story-restart" then
+  assert(loadfile(root .. "/tests/lua/story_test.lua"))("packed", case, loginWindow, menu, drain, bridgePath, read, waiter)
+elseif case == "packed-roster" or case == "packed-roster-restart" then
+  local first = case == "packed-roster"
+  for _, name in ipairs({"TeamData", "TeamService", "FormationData", "FormationService", "BattleService"}) do
+    originalRequire(name)
+  end
+  for _, name in ipairs({"TeamWindow", "TeamRenameWindow", "TeamEditWindow"}) do windows[name] = {name=name} end
+  WindowMsgEnum.Team = {TEAM_UPDATE=1, RENAME=2}
+  FormationMgr = {GetPrepareSceneType=function() return ProtoEnum.SCENE_TYPE.PREPARE_STORE_COMMON end}
+  loginWindow.OnShowAnimationEnd()
+  if first then menu.create("Roster") end
+  menu.choose()
+  drain()
+  local card = assert(CardData.GetCardDataById(10000101))
+  local main = bridgePath .. "profile.json"
+  local scene = ProtoEnum.SCENE_TYPE.MAIN_LINE
+  assert(TeamData.GetTeamCardLimitNum()==20 and TeamData.maxTeamIndex==8)
+  assert(TableData.GetConfig(originalFeatures.FORMATION_TIPS, "BaseFeature").stageId==50110106)
+  if first then
+    assert(not card.focus and not TeamData.GetTeamInfoById(1))
+    menu.attach()
+    menu.click("manage-saves")
+    menu.click("rename")
+    menu.get("label-input").text = "New name"
+    menu.click("confirm")
+    menu.click("close")
+    CardService.SetCardFocusReq(card.cardId, true, function() card.focus = not card.focus end)
+    CardMgr.SaveEventNewReq({card.cardId}, {card.fashionId})
+    TeamService.SetCardTeamReq(1, {card.cardId}, "one")
+    TeamService.ChangeCardTeamNameReq(1, "party")
+    drain()
+    assert(Json.decode(read(main)).profile._store.slotName=="New name")
+    local last = read(main)
+    local failed = false
+    Net.Send("SetCardTeamReq",{teamId=1,name="party",cardIds={card.cardUid}},nil,function() failed=true end)
+    drain()
+    assert(failed and read(main)==last)
+    FormationService.GetStagePrepareInfoReq(scene, 50110102)
+    drain()
+    assert(not FormationData.GetStagePrepareInfo(scene, 50110102))
+    BattleService.SaveStagePrepareInfoReq(scene, {[card.cardUid]=103}, {}, card.cardId,
+      {{job=CardData.GetBaseConfig(card.cardId).type, cardList={card.cardUid}}})
+    drain()
+  end
+  assert(card.focus and CardMgr.CheckClicked(card.cardId, card.fashionId))
+  assert(TeamData.GetTeamNameById(1)=="party" and TeamData.IsCardInTeam(card.cardId,1))
+  FormationService.GetStagePrepareInfoReq(scene, 50110108)
+  drain()
+  local info = assert(FormationData.GetStagePrepareInfo(scene, 50110108))
+  assert(info.cardUid2Pos[card.cardUid]==103 and info.leaderCardId==card.cardId)
+  assert(info.burstOrderSetting[1].cardList[1]==card.cardUid)
+  assert(not waiting and #waiter.waitMsgTable==0)
+  local log = read(bridgePath .. "diagnostics/lua.log")
+  assert(not log:find("dispatch-error") and not log:find("refresh-error"),log)
+elseif case == "packed-session-read" then
+  loginWindow.OnShowAnimationEnd()
+  menu.create("Original")
+  menu.choose()
+  drain()
+  menu.attach()
+  menu.click("manage-saves")
+  menu.click("rename")
+  menu.get("label-input").text = "Renamed"
+  menu.click("confirm")
+  menu.click("close")
+  local main = bridgePath .. "profile.json"
+  local before = Json.decode(read(main))
+  assert(before.profile._store.slotName == "Renamed")
+  local scene = ProtoEnum.SCENE_TYPE.MAIN_LINE
+  assert(AdventureData.GetSceneData(scene).currentStage == 50110101)
+  local ok, failed = 0, 0
+  local function success() ok = ok + 1 end
+  local function failure(code)
+    assert(code and code == ProtoEnum.RET_CODE.RC_INTERNAL_DATA_ERROR)
+    failed = failed + 1
+  end
+  Net.Send("ChangeNameReq", {}, success, failure)
+  Net.Send("GetSceneInfoReq", {sceneTypes = {scene}})
+  drain()
+  local bytes = read(main)
+  local saved = Json.decode(bytes)
+  assert(saved.revision == before.revision + 1 and saved.profile.scenes[1].currentStage == 50110102,
+    "post-rename transaction did not commit")
+  assert(AdventureData.GetSceneData(scene).currentStage == 50110102, "first queued read used the login snapshot")
+  assert(ok == 1 and failed == 0 and not waiting, "commit did not complete its waiter")
+  Net.Send("ChangeNameReq", {reject = true}, success, failure)
+  drain()
+  assert(ok == 1 and failed == 1 and read(main) == bytes and not waiting and #waiter.waitMsgTable == 0)
+  assert(read(bridgePath .. "diagnostics/lua.log"):find("REVISION_CONFLICT", 1, true))
+elseif case == "packed-slot-retry" then
+  loginWindow.OnShowAnimationEnd()
+  menu.create("First")
+  menu.create("Second")
+  menu.click("slot-1")
+  menu.choose()
+  drain()
+  menu.attach()
+  local calls = 0
+  Net.Send("GetActorInfoReq", {}, function() calls = calls + 1 end)
+  local retry = assert(waiter.waitMsgTable[1].timeoutCallback)
+  menu.click("manage-saves")
+  menu.click("slot-2")
+  menu.choose()
+  menu.click("confirm")
+  loginWindow.OnShowAnimationEnd()
+  drain()
+  assert(calls == 0 and beginHome == 2 and Net.IsConnect() and not waiting)
+  local sequence = Net.msgSequence
+  retry()
+  assert(#queue == 0 and #waiter.waitMsgTable == 0 and Net.msgSequence == sequence,
+    "a timeout retained from the previous slot registered a request on the new login")
+  assert(calls == 0 and not waiting)
+elseif case == "packed-slots" then
   local main = bridgePath .. "profile.json"
   loginWindow.OnShowAnimationEnd()
   assert(menu.get("save-manager"), "login must present save selection")

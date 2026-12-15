@@ -12,10 +12,11 @@
 | --- | --- | --- |
 | APK、资源与离线启动 | 目录化固定输入、准备／组合／重打包流程已接入；历史验收包含隔离 MuMu 断网首启与冷启 | 不能据此认定任何新玩法已接通；完整包构建不等于玩法可用 |
 | 本地账号与导航 | UID10001、Lv3 跳教程起点；原主页、初始成员／详情、返回／主页／快捷菜单有设备证据 | 改名／资料编辑／完整设置、新手全流程与渐进解锁未完成 |
-| 存档 | 各档独立的主档与备份、版本保护、迁移、事务及回执，见 [T01 接入说明](profile-transactions.md)和[多档管理](save-manager.md) | 实际玩法写入、提交后的界面同步及导入导出仍需各自接入 |
-| 成员与属性 | 一名初始 Lv1 角色；登录时按原配置派生技能、属性和默认衣装 | 无获得新角色、成长、徽章／刻印、完整时装／图鉴的玩法写入；相关字段可能仍为常量 |
-| 原协议接线 | 34 个声明条目，33 个能按固定协议分发：13 个快照／派生／固定状态读，20 个初始空读 | 没有玩法写请求；成功空读不代表任务、招募、邮件等可玩 |
-| 战斗与各场景 | 原客户端战斗代码／资源保留，主线初始场景记录存在 | 单机准备／开战／结算／奖励／推进没有接通，不能用旧工程玩法原型替代此 APK 的证据 |
+| 存档 | 各档独立的主档与备份、版本保护、迁移、事务及回执，见 [T01 接入说明](profile-transactions.md)和[多档管理](save-manager.md) | 后续玩法的界面同步及导入导出仍需各自接入 |
+| 成员与属性 | [养成、换装和编队](member-systems.md)、[徽章](badges.md)、[刻印](seals.md)和[事迹图鉴](story.md)随档保存 | 正常招募、商店、材料来源及主线实战仍待联验 |
+| 钱包与理性 | 已接入[扣发与增量、恢复、兑换和欧泊购买](wallet-energy.md) | 复杂礼包、战斗扣返、时段补给与商店仍待接入 |
+| 原协议接线 | 已接入[成员与普通编队](members-teams.md)、[邮箱与离线兑换码](mail-notice.md) | 部分请求仍返回初始空数据，任务和招募等尚未完成 |
+| 战斗与各场景 | 隔离档可进入主线备战。[探险队](guild.md)提供单机 NPC 与独立演练和会战适配 | 主线开战、结算、奖励和推进仍待接入。各模式设备范围单列 |
 
 历史测试数量、APK 和设备范围见[原主页验收](standalone-home-acceptance.md)与[目录化接入验收](directory-base-acceptance.md)。当前准备与打包流程见[开发者手册](developer-guide.md)。
 
@@ -24,9 +25,9 @@
 正式链由[运行合同](../config/runtime-contract.json)和[生产组合器](../tools/compose_packed_runtime.py)确定：原入口／Unity／xasset → 原登录脚本槽中的本地加载器 → 包内 `standalone.lua` → `StandaloneJson + PackedStore + StandaloneBootstrap + local-seed`。
 
 - [PackedStore](../runtime/PackedStore.lua)把 envelope `schema/revision/session/profile` 保存在 Unity persistentDataPath 的 `StarfallStandalone/profile.json` 与 `profile.backup.json`。
-- [种子](../config/local-seed.json)中业务 `profile.schema=1`，已有 `actor/settings/cards/items/badges/teams/storyList/scenes`。`items/badges/teams/storyList` 初始为空；初始主线 50000101／50110101 开放但未通关，初始角色为 `cardUid=1/cardId=10000101`。
-- [Bootstrap](../runtime/StandaloneBootstrap.lua)在登录时构造响应闭包和角色投影。当前道具／卡／徽章 `syncKey=1`；运行中单独改文件不会自动更新原 ActorData、CardMgr、打开中的页面或这些响应闭包。
-- 卡的等级／品质等少量事实已保存，关注、图鉴领奖、穿戴等目前有初始常量／空值。新增字段需要明确持久事实、派生计算和协议投影，不能只改临时 DTO。
+- [种子](../config/local-seed.json)保留 `profile.schema=1`。新档按 `BaseFixed[70010001]` 初始化 20 条物品和四名成员。`badges/teams/storyList` 初始为空，初始主线 50000101／50110101 开放但未通关。
+- [Bootstrap](../runtime/StandaloneBootstrap.lua) 在登录时构造响应和角色投影。物品 `syncKey` 登录时为 1，增量推送使用原缓存键及本次提交修订号。原版物品缓存先接收新增、修改和删除，再接收购买或兑换响应。
+- 角色等级、突破、技能、觉醒、衣装、关注、已读与编队随档保存。图鉴领奖和装备穿戴从提交后的存档生成，客户端收到变动成员和物品的增量信息。
 - T01 在同一个 PackedStore 模块中串行提交，覆盖同步回调与重入。跨进程写入和突然断电后的持久性不在保证范围内。
 - T01 在选择主档和备份前检查两份文件的版本。遇到更高版本时停止登录，保留原件。此前发布的旧 APK 没有这项保护。
 - session 在原 UI 初始化成功前已递增；重试登录也可能递增，不能拿 session/revision 当业务成功次数或跨重启操作身份。
@@ -49,17 +50,19 @@
 
 ## 当前消息覆盖核对
 
-13 项可路由的快照／派生／固定状态读取：
+当前快照、派生数据和固定状态读取包括以下请求。
 
 `EnterGameReq`、`GetActorInfoReq`、`GetItemsReq`、`GetAllCardsReq`、`GetAllBadgesReq`、`GetCardAllTeamReq`、`GetStoryListReq`、`GetSceneInfoReq`、`CheckFeatureOpenReq`、`HeartBeatReq`、`GetAllCardFashionReq`、`GetSelfDetailInfoReq`、`GetWorldBossAllInfoReq`。
 
 其中 `GetWorldBossAllInfoReq` 返回无活动 `WBS_NONE`，`CheckFeatureOpenReq` 的开放集合为空，不能称完整场景或开关实现。
 
-20 项可路由初始空读：
+成员和编队通过 `GetCardClickedStoryEventsReq` 和 `GetStagePrepareInfoReq` 读取已读事件和主线站位。`SetCardFocusReq`、`ClickCardStoryEventReportReq`、`SetCardTeamReq`、`ChangeCardTeamNameReq`、`SaveStagePrepareInfoReq` 经当前会话提交。`ExitStagePrepareReq` 只清除本次备战上下文。
 
-`GetGuideProgressReq`、`GetCardClickedStoryEventsReq`、`GetAllFinishedPlotsReq`、`GetCommonTaskInfoReq`、`GetSupplyInfoReq`、`GetActivityAllReq`、`GetStoryMonsterListReq`、`GetSealWearInfoReq`、`GetCarnivalInfoReq`、`GetPlantInfoReq`、`GetGachaInfoReq`、`GetGiftInfoReq`、`GetAgreementInfoReq`、`GetOperateRecordReq`、`GetFriendsReq`、`GetChannelNewestMessageReq`、`GetBattlePassInfoReq`、`PurchaseGetReq`、`GetTaskRefreshStampReq`、`GetAllMailsReq`。
+事迹从当前档读取 `GetAllFinishedPlotsReq` 和 `GetStoryMonsterListReq`。图鉴成长、领奖、音乐收藏、剧情回看，及与成员和徽章的联动，见[四项开发与验收记录](member-systems.md)。职介刻印的 `GetSealWearInfoReq` 返回四个职介的完整数据。以下 15 项仍为可路由的初始空读。
 
-另声明的 `GetAllNoticesReq` 在固定 Proto 中无对应请求／响应映射，实际进拒绝分支。原公告走 HTTP 读取，应按 T19 处理。比如已定义的 `DoGachaReq`、`SetCardTeamReq`、`ChangeCardTeamNameReq` 等玩法写入当前仍未实现，未知请求明确返回失败。
+`GetGuideProgressReq`、`GetCommonTaskInfoReq`、`GetSupplyInfoReq`、`GetActivityAllReq`、`GetCarnivalInfoReq`、`GetPlantInfoReq`、`GetGachaInfoReq`、`GetGiftInfoReq`、`GetAgreementInfoReq`、`GetOperateRecordReq`、`GetFriendsReq`、`GetChannelNewestMessageReq`、`GetBattlePassInfoReq`、`PurchaseGetReq`、`GetTaskRefreshStampReq`。
+
+`GetAllMailsReq` 按当前档返回未过期邮件。原登录与主页公告各有独立的 HTTP 入口，T19 在本地调用相应窗口和服务回调。固定 Proto 中没有 `GetAllNoticesReq` 请求／响应映射。`PrepareBattleReq` 和 `ChallengeStageReq` 已接入探险队演练与会战。`DoGachaReq`、主线开战和未知请求仍明确返回失败。
 
 原消费者已有可接入的路径，例如：
 

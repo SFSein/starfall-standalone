@@ -53,7 +53,7 @@ def test_store_contract(case, store_root):
     "atomic-change", "reject-change", "reentrant", "invalid-operation",
     "id-allocation", "interrupted-change", "invalid-receipts", "production-shape",
     "array-shape", "profile-schema", "request-isolation",
-    "future-payload", "alias-lock", "no-false-version", "legacy-empty-lists", "migration-error",
+    "future-payload", "alias-lock", "no-false-version", "legacy-empty-lists", "migration-error", "wallet-legacy",
 ))
 def test_shared_profile(case, store_root):
     run_lua(case, store_root)
@@ -64,9 +64,15 @@ def test_committed_result_survives_lost_reply_and_process_restart(store_root):
     run_lua("resume-result", store_root)
 
 
+def test_wallet_batch_rolls_back_competes_and_replays_across_processes(store_root):
+    run_lua("wallet-commit", store_root)
+    run_lua("wallet-resume", store_root)
+
+
 @pytest.mark.parametrize("case", (
     "slot-empty", "slot-distinct", "slot-recycle", "slot-recover", "slot-fault",
-    "slot-menu", "slot-read-error",
+    "slot-menu", "slot-read-error", "slot-session", "slot-session-close", "slot-session-fault",
+    "slot-session-recovery", "members", "teams", "formation",
 ))
 def test_multiple_slots(case, store_root):
     for index in range(2, 9):

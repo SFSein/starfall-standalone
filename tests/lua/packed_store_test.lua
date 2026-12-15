@@ -508,6 +508,28 @@ local function production()
   return PackedStore.new(root, json, profile, nil, bootstrap.validProfile, bootstrap.migrateLegacy)
 end
 
+tests["wallet-legacy"] = function()
+  local current = production()
+  assert(current:load())
+  local doc = json.decode(read(main))
+  doc.profile.cards = {doc.profile.cards[1]}
+  doc.profile.cards[1].cardUid = 505
+  doc.profile.items = {{itemUid=510, uin=10001, itemId=21000004, count=80, expireStamp=0}}
+  doc.profile._store.lastUid = 505
+  local original = json.encode(doc)
+  write(main,original)
+  write(backup,original)
+  local opened = assert(current:load())
+  assert(not opened.recovered and read(main)==original and read(backup)==original)
+  local saved = assert(current:transact(opened.revision,"grant",{},function(p, allocate)
+    return {uid=allocate()}
+  end))
+  assert(saved.receipt.result.uid==511 and read(backup)==original)
+  doc.profile._store.lastUid=504
+  write(main,json.encode(doc))
+  assert(current:load().recovered, "card UID corruption must still be rejected")
+end
+
 tests["legacy-empty-lists"] = function()
   local current = production()
   local old = assert(current:load())
@@ -659,6 +681,184 @@ tests["slot-empty"] = function()
   assert(not pcall(PackedStore.new, root, json, seed, nil, nil, nil, "../other"))
 end
 
+local function login(slots, id)
+  local store = assert(slots:open(id))
+  assert(slots.beginSession, "slot manager must own the logged-in session")
+  local first = assert(slots:beginSession(store:load().revision, 1797000000))
+  local session = assert(slots.session)
+  assert(session:read().revision == first.revision)
+  return session, first
+end
+
+-- Two consumers both preflight the same last balance. Use real slots and
+-- real files so a second consumer and a new process must see the commit.
+local function walletStore()
+  local items = require("StandaloneItems")
+  local wallet = require("StandaloneWallet")
+  ProtoEnum = {TUPLE_TYPE={ITEM=1}, SCENE_TYPE={MAIN_LINE=1}}
+  local ids = {[21000001]={},[21000003]={},[21110004]={}}
+  TableData = {GetConfig=function(id, name) assert(name=="BaseItem") return ids[id] end}
+  local bootstrap = require("StandaloneBootstrap")
+  local profile = json.decode(read("config/local-seed.json"))
+  local slots = require("StandaloneSlots").new(function(id)
+    return PackedStore.new(root,json,profile,nil,function(p)
+      return bootstrap.validProfile(p,json) and items.valid(p,json)
+    end,bootstrap.migrateLegacy,id)
+  end)
+  local shared = {items=items,clock={now=function() return 1797000000 end}}
+  local costs = {{tupleType=1,itemId=21000001,count=1500},{tupleType=1,itemId=21000003,count=50}}
+  local grants = {{tupleType=1,itemId=21110004,count=2},{tupleType=1,itemId=21000003,count=10}}
+  local function trade(draft, allocate)
+    local change, reason = wallet.apply(draft,costs,grants,shared,allocate)
+    if not change then return nil, reason end
+    draft.claimed = true
+    draft.remaining = (draft.remaining or 2)-1
+    return change
+  end
+  return slots, items, trade, function(p) return wallet.check(p,costs,shared) end
+end
+
+tests["wallet-commit"] = function()
+  local slots, items, trade, canPay = walletStore()
+  assert(slots:create("wallet"))
+  local session, first = login(slots,1)
+  local before=read(main)
+  local nextUid=json.decode(before).profile._store.lastUid+1
+  assert(canPay(first.profile))
+  local function checkRolledBack()
+    assert(read(main)==before and session:revision()==first.revision)
+    expectError("RECEIPT_NOT_FOUND",store():receipt("claim"))
+  end
+  -- A later domain rejecting a valid payment must not leave the grant,
+  -- consumed materials, marker or allocated UID behind.
+  expectError("DOMAIN_REJECTED",session:transact("claim",{offer=1},function(p,allocate)
+    assert(trade(p,allocate).granted[1].uid==nextUid and p.claimed)
+    return nil,"DOMAIN_REJECTED"
+  end))
+  checkRolledBack()
+  local rename=os.rename
+  os.rename=function(source, destination)
+    if destination==main then return nil,"interrupted",5 end
+    return rename(source,destination)
+  end
+  expectError("STORAGE_ERROR",session:transact("claim",{offer=1},trade))
+  os.rename=rename
+  checkRolledBack()
+  local saved=assert(session:transact("claim",{offer=1},trade))
+  assert(saved.receipt.result.granted[1].uid==nextUid and saved.profile.remaining==1)
+  assert(canPay(first.profile) and not canPay(saved.profile))
+  local bytes=read(main)
+  expectError("ITEM_NOT_ENOUGH",session:transact("other",{offer=2},trade))
+  expectError("OPERATION_CONFLICT",session:transact("claim",{offer=2},trade))
+  assert(read(main)==bytes and items.count(saved.profile.items,21000003)==4960)
+end
+
+tests["wallet-resume"] = function()
+  local slots, items = walletStore()
+  local session=login(slots,1)
+  local bytes=read(main)
+  local saved=assert(session:transact("claim",{offer=1},error))
+  assert(saved.replayed and read(main)==bytes)
+  local p, result=saved.profile,saved.receipt.result
+  assert(p.claimed and p.remaining==1 and #result.spent==2 and #result.granted==2)
+  assert(items.count(p.items,21000001)==0 and items.count(p.items,21000003)==4960)
+  assert(items.count(p.items,21110004)==2 and items.find(p.items,result.granted[1].uid).count==2)
+end
+
+local function countVisit(draft)
+  draft.visits = (draft.visits or 0) + 1
+  return {visits = draft.visits}
+end
+
+tests["slot-session"] = function()
+  local slots = library()
+  assert(slots:create("one") and slots:create("two"))
+  local session, first = login(slots, 1)
+  local rows = slots:list()
+  assert(slots:rename(rows[2], "other"))
+  expectError("INVALID_SLOT_NAME", slots:rename(rows[1], "  "))
+  assert(session:read().revision == first.revision)
+  assert(slots:rename(rows[1], "renamed"))
+  expectError("REVISION_CONFLICT", slots:rename(rows[1], "too late"))
+  local renamed = assert(session:read())
+  assert(renamed.slotName == "renamed" and renamed.revision == first.revision + 1)
+  renamed.profile.visits = 100
+  local saved = assert(session:transact("a", {}, countVisit))
+  assert(saved.receipt.result.visits == 1 and saved.revision == first.revision + 2)
+  assert(saved.slotName == "renamed" and saved.session == first.session)
+  assert(slots:rename(slots:list()[1], "again"))
+  local latest = assert(session:transact("b", {}, countVisit))
+  local bytes = read(main)
+  local replay = assert(session:transact("a", {}, function() error("repeated") end))
+  assert(replay.replayed and replay.receipt.result.visits == 1 and replay.profile.visits == 2)
+  assert(replay.revision == latest.revision and read(main) == bytes)
+  expectError("OPERATION_CONFLICT", session:transact("a", {other = 1}, countVisit))
+  assert(session:transact(nil, {}, countVisit).profile.visits == 3)
+end
+
+tests["slot-session-close"] = function()
+  local slots = library()
+  assert(slots:create("one") and slots:create("two"))
+  local old = login(slots, 1)
+  slots:close()
+  expectError("SESSION_CLOSED", old:read())
+  local other = login(slots, 2)
+  local second = directory .. "/slots/2/profile.json"
+  local a, b = read(main), read(second)
+  expectError("SESSION_CLOSED", old:transact(nil, {}, countVisit))
+  assert(read(main) == a and read(second) == b)
+  assert(other:transact("a", {}, countVisit))
+  slots:close()
+  local fresh = login(slots, 1)
+  a, b = read(main), read(second)
+  expectError("SESSION_CLOSED", old:transact(nil, {}, countVisit))
+  expectError("SESSION_CLOSED", other:read())
+  assert(read(main) == a and read(second) == b and not fresh:read().profile.visits)
+end
+
+tests["slot-session-fault"] = function()
+  local slots = library()
+  local entry = assert(slots:create("one"))
+  assert(slots:open(1))
+  assert(slots.beginSession, "slot manager must own the logged-in session")
+  expectError("REVISION_CONFLICT", slots:beginSession(entry.revision + 1))
+  assert(not slots.session)
+  local session, first = login(slots, 1)
+  local row = slots:list()[1]
+  local bytes, rename = read(main), os.rename
+  os.rename = function(src, dst)
+    if dst == main then return nil, "disk failure" end
+    return rename(src, dst)
+  end
+  expectError("STORAGE_ERROR", slots:rename(row, "blocked"))
+  expectError("STORAGE_ERROR", session:transact(nil, {}, countVisit))
+  os.rename = rename
+  assert(read(main) == bytes and session:read().revision == first.revision)
+  assert(session:transact("a", {}, countVisit))
+  -- Another writer must not be silently adopted by reopening the menu.
+  local other = assert(store():beginSession(session:read().revision))
+  local before = read(main)
+  expectError("REVISION_CONFLICT", session:read())
+  expectError("REVISION_CONFLICT", slots:rename(slots:list()[1], "stale"))
+  expectError("REVISION_CONFLICT", session:transact("b", {}, countVisit))
+  expectError("REVISION_CONFLICT", session:transact("a", {}, countVisit))
+  assert(read(main) == before and other.profile.visits == 1)
+end
+
+tests["slot-session-recovery"] = function()
+  local slots = library()
+  assert(slots:create("one"))
+  local session = login(slots, 1)
+  -- If publishing the new main failed after rotation, the backup can still
+  -- have the exact revision this session expects. Recovery needs a new login.
+  local good = read(main)
+  write(backup, good)
+  write(main, "broken")
+  expectError("REVISION_CONFLICT", session:read())
+  expectError("REVISION_CONFLICT", session:transact(nil, {}, countVisit))
+  assert(read(backup) == good and read(main) == "broken")
+end
+
 tests["slot-distinct"] = function()
   local old, start = writable()
   assert(old:transact(start.revision, "once", {}, upgrade))
@@ -798,5 +998,14 @@ tests["slot-read-error"] = function()
   assert(ui.get("create") and not ui.get("slot-error") and not io.open(main,"rb"))
 end
 
+if case == "members" or case == "teams" or case == "formation" then
+  seed = json.decode(read("config/local-seed.json"))
+  -- Grant the second member inside the test even when new games start with four.
+  seed.cards = {seed.cards[1]}
+  seed.cards[1].cardUid = 9007199254740993
+  tests[case] = function()
+    dofile("tests/lua/members_teams_test.lua")(case, library(), login, function() return read(main) end)
+  end
+end
 assert(tests[case], case)()
 print("PACKED_STORE_OK " .. case)
