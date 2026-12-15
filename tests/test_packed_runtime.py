@@ -47,7 +47,7 @@ assert(not ui.get("save-manager"))
     path = tmp_path / "render.lua"
     path.write_text(program, encoding="utf-8")
     run = subprocess.run([lua_command(), str(path), unavailable], cwd=ROOT,
-                         capture_output=True, text=True, encoding="utf-8")
+                         capture_output=True, encoding="utf-8", errors="backslashreplace")
     assert run.returncode == 0, run.stderr
 
 
@@ -95,7 +95,8 @@ CHECK_CALLS=calls
 def execute(tmp_path, root, prelude, payload):
     path = tmp_path / "start.lua"
     path.write_bytes(prelude.encode("utf-8") + payload)
-    return subprocess.run([lua_command(), str(path), str(root)], capture_output=True, text=True, encoding="utf-8")
+    return subprocess.run([lua_command(), str(path), str(root)], capture_output=True,
+                          encoding="utf-8", errors="backslashreplace")
 
 
 def test_entry_installs_local_account_with_exact_seed(tmp_path):
@@ -114,13 +115,19 @@ end}
         "entry packed", "installed-fixture"]
 
 
-def test_entry_records_original_failure_and_propagates_it(tmp_path):
-    modules, seed, root, prelude = fixture(tmp_path, 'error("bootstrap-fixture-failure")')
+@pytest.mark.parametrize(("message", "expected"), [
+    ('"bootstrap-fixture-failure"', "bootstrap-fixture-failure"),
+    # A shortened Lua source path may contain only part of a UTF-8 character.
+    ('string.char(0xe6) .. "bootstrap-fixture-failure"', r"\xe6bootstrap-fixture-failure"),
+])
+def test_entry_records_original_failure_and_propagates_it(tmp_path, message, expected):
+    modules, seed, root, prelude = fixture(tmp_path, f'error({message})')
     result = execute(tmp_path, root, prelude, compose(modules, seed))
     assert result.returncode != 0
-    assert "bootstrap-fixture-failure" in result.stderr
-    log = (root / "StarfallStandalone/diagnostics/lua.log").read_text(encoding="utf-8")
-    assert "entry-error" in log and "bootstrap-fixture-failure" in log
+    assert expected in result.stderr
+    log = (root / "StarfallStandalone/diagnostics/lua.log").read_text(
+        encoding="utf-8", errors="backslashreplace")
+    assert "entry-error" in log and expected in log
 
 
 @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e400", "9223372036854775808"])
